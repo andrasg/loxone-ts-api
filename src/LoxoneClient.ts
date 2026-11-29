@@ -21,6 +21,8 @@ import type { LoxoneEvent } from "./LoxoneEvents/LoxoneEvent.js";
 import { EventEmitter } from "node:events";
 import { resolveBaseUrl } from "./Services/AddressResolver.js";
 import { describeError } from "./Utils/ErrorFormatter.js";
+import TokenStore from "./Services/TokenStore.js";
+import { LoxoneAuthError } from "./LoxoneAuthError.js";
 
 type LogLevelName = "none" | "fatal" | "error" | "warn" | "notice" | "info" | "debug";
 
@@ -110,7 +112,17 @@ class LoxoneClient extends EventEmitter {
       this.COMMAND_TIMEOUT,
       options.messageLogEnabled,
     );
-    this.auth = new Auth(this.log, this.webSocketConnection, username, password, options);
+    const tokenStore = options.tokenPersistenceEnabled
+      ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType)
+      : undefined;
+    this.auth = new Auth(
+      this.log,
+      this.webSocketConnection,
+      username,
+      password,
+      options,
+      tokenStore,
+    );
     this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
     this.options = options;
 
@@ -119,13 +131,15 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Initiates connection and triggers authentication
-   * @param {string} existingToken (optional) previously issued token to authenticate with
+   * @param {string} existingToken (optional) previously issued token to authenticate with. When omitted and token
+   * persistence is enabled, the persisted token is used if still valid, otherwise a new token is acquired.
    */
   async connect(existingToken?: string): Promise<void> {
     if (this._state !== LoxoneClientState.disconnected && this._state !== LoxoneClientState.error) {
       this.log.warn("Not in disconnected or error state, ignoring connect call");
       return;
     }
+    this.autoReconnect.resume();
     if (this.autoReconnect.autoReconnectingInProgress) {
       this.setState(LoxoneClientState.reconnecting);
     } else {
@@ -173,6 +187,14 @@ class LoxoneClient extends EventEmitter {
     } catch (error: unknown) {
       this.log.error(`Could not connect: ${describeError(error)}`, error);
       this.setState(LoxoneClientState.error);
+      if (error instanceof LoxoneAuthError) {
+        this.emit("authentication_failed", error);
+        if (!error.retryable) {
+          this.log.error("Not reconnecting automatically, as retrying authentication would fail");
+          this.autoReconnect.suspend();
+          return;
+        }
+      }
       await this.autoReconnect.startAutoReconnect(existingToken);
     }
   }
@@ -212,9 +234,10 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Disconnects the client, optionally preserving the token
-   * @param {boolean} preserveToken Whether to preserve the token after disconnecting or not, if omitted, defaults to false
+   * @param {boolean} preserveToken Whether to preserve the token after disconnecting or not, if omitted, defaults to
+   * true when token persistence is enabled and false otherwise
    */
-  async disconnect(preserveToken = false): Promise<void> {
+  async disconnect(preserveToken = this.options.tokenPersistenceEnabled): Promise<void> {
     try {
       this.setState(LoxoneClientState.disconnecting);
 
@@ -735,4 +758,6 @@ class LoxoneClient extends EventEmitter {
   }
 }
 
+export { LoxoneAuthError };
+export type { LoxoneAuthErrorKind } from "./LoxoneAuthError.js";
 export default LoxoneClient;

@@ -4,13 +4,20 @@ import type WebSocketConnection from "../Services/WebSocketConnection.js";
 import type TextMessage from "../WebSocketMessages/TextMessage.js";
 import type { AnsiLogger } from "node-ansi-logger";
 import type { LoxoneClientOptions } from "../LoxoneClientOptions.js";
+import type TokenStore from "./TokenStore.js";
+import { describeError } from "../Utils/ErrorFormatter.js";
+import { LoxoneAuthError } from "../LoxoneAuthError.js";
+
+// token permissions as documented in "Communicating with the Miniserver" - List of permission bit-flags
+const TOKEN_PERMISSIONS = { web: 2, app: 4 } as const;
 
 class TokenHandler {
   token: string | undefined;
   auth: Auth;
   username: string;
   connection: WebSocketConnection;
-  validUntil: string | undefined;
+  // the Miniserver returns validUntil as a number, seconds since 2009-01-01 UTC
+  validUntil: string | number | undefined;
   validUntilDateUTC: Date | undefined;
   password: string;
   // timer that will attempt to refresh the token before it expires
@@ -23,6 +30,7 @@ class TokenHandler {
   private refreshRetries = 0;
   log: AnsiLogger;
   private options: LoxoneClientOptions;
+  private tokenStore: TokenStore | undefined;
 
   constructor(
     auth: Auth,
@@ -31,6 +39,7 @@ class TokenHandler {
     username: string,
     password: string,
     options: LoxoneClientOptions,
+    tokenStore?: TokenStore,
   ) {
     this.log = log;
     this.auth = auth;
@@ -38,6 +47,7 @@ class TokenHandler {
     this.username = username;
     this.password = password;
     this.options = options;
+    this.tokenStore = tokenStore;
   }
 
   async refreshToken(): Promise<void> {
@@ -69,8 +79,12 @@ class TokenHandler {
       await this.connection.sendEncryptedTextCommand(refreshTokenCommand);
 
     // 4. Store response
+    if (refreshTokenResponse.code !== 200) {
+      throw LoxoneAuthError.fromResponse("Refreshing token", refreshTokenResponse, "token");
+    }
     this.token = refreshTokenResponse.value.token;
     this.processTokenResponse(refreshTokenResponse);
+    await this.persistToken();
   }
 
   async acquireToken(): Promise<void> {
@@ -87,7 +101,7 @@ class TokenHandler {
     const userHash = hmacHash(userHashPayload, this.auth.userKey);
 
     // 4. Request a JSON Web Token “jdev/sys/getjwt/{hash}/{user}/{permission}/{uuid}/{info}”
-    const permission = 2;
+    const permission = TOKEN_PERMISSIONS[this.options.tokenType];
     const uuid = this.options.clientUuid;
     const info = `loxone-ts-api-${this.username}`;
     const jwtUrl = `jdev/sys/getjwt/${userHash}/${this.username}/${permission}/${uuid}/${info}`;
@@ -95,16 +109,17 @@ class TokenHandler {
 
     // 5. Store the response, it contains info on the lifespan, the permissions granted with that token and the JSON Web Token itself.
     if (jwtResponse.code !== 200) {
-      throw new Error(`Failed to acquire JWT: ${jwtResponse.code}`);
+      throw LoxoneAuthError.fromResponse("Acquiring token", jwtResponse, "password");
     }
     if (!jwtResponse.value) {
       throw new Error(`jwtResponse.value is undefined`);
     }
 
-    this.log.info("Acquired token");
+    this.log.info(`Acquired ${this.options.tokenType} token`);
 
     this.token = jwtResponse.value.token;
     this.processTokenResponse(jwtResponse);
+    await this.persistToken();
   }
 
   async checkToken(token?: string): Promise<void> {
@@ -135,12 +150,48 @@ class TokenHandler {
     const authWithTokenResponse =
       await this.connection.sendEncryptedTextCommand(authWithTokenCommand);
     if (authWithTokenResponse.code !== 200) {
-      throw new Error(`Failed to authenticate with existing token: ${authWithTokenResponse.code}`);
+      throw LoxoneAuthError.fromResponse(
+        "Authenticating with token",
+        authWithTokenResponse,
+        "token",
+      );
     }
     this.log.info(`Authenticated with existing token`);
 
     this.token = token;
     this.processTokenResponse(authWithTokenResponse);
+    await this.persistToken();
+  }
+
+  /**
+   * Authenticates with the persisted token, if token persistence is enabled and a usable token is stored.
+   * Expired or rejected tokens are removed from the store.
+   * @returns {Promise<boolean>} true when authenticated, false when a new token needs to be acquired
+   */
+  async authenticateWithPersistedToken(): Promise<boolean> {
+    if (!this.tokenStore) return false;
+
+    const persisted = await this.tokenStore.load();
+    if (!persisted) return false;
+
+    if (this.toDateUTC(persisted.validUntil).getTime() <= Date.now()) {
+      this.log.info("Persisted token expired, acquiring a new one");
+      await this.tokenStore.remove();
+      return false;
+    }
+
+    try {
+      await this.authenticateWithToken(persisted.token);
+      return true;
+    } catch (error: unknown) {
+      await this.tokenStore.remove();
+      // acquiring a new token with the password would fail the same way
+      if (error instanceof LoxoneAuthError && error.kind === "passwordChangeRequired") throw error;
+      this.log.warn(
+        `Could not authenticate with persisted token, acquiring a new one: ${describeError(error)}`,
+      );
+      return false;
+    }
   }
 
   async killToken(): Promise<void> {
@@ -157,6 +208,7 @@ class TokenHandler {
         /* ignore any exceptions */
       }
       this.clearScheduledRefresh();
+      await this.tokenStore?.remove();
       this.log.info(`Token killed`);
     }
   }
@@ -164,15 +216,26 @@ class TokenHandler {
   private processTokenResponse(tokenResponse: TextMessage): void {
     this.validUntil = tokenResponse.value.validUntil;
     if (!this.validUntil) throw new Error("Token validUntil is missing");
-    const seconds = Number.parseInt(this.validUntil);
-    const baseMs = Date.UTC(2009, 0, 1, 0, 0, 0);
-    this.validUntilDateUTC = new Date(baseMs + seconds * 1000);
+    this.validUntilDateUTC = this.toDateUTC(this.validUntil);
 
     this.log.info(`Token valid until: ${this.validUntilDateUTC.toLocaleString()}`);
 
     // Schedule automatic refresh
     this.refreshRetries = 0;
     this.scheduleRefresh();
+  }
+
+  // validUntil is expressed in seconds since 2009-01-01 UTC
+  private toDateUTC(validUntil: string | number): Date {
+    const seconds = Number.parseInt(String(validUntil));
+    const baseMs = Date.UTC(2009, 0, 1, 0, 0, 0);
+    return new Date(baseMs + seconds * 1000);
+  }
+
+  private async persistToken(): Promise<void> {
+    if (this.tokenStore && this.token && this.validUntil) {
+      await this.tokenStore.save(this.token, String(this.validUntil));
+    }
   }
 
   // Clear any pending refresh timer
@@ -220,6 +283,10 @@ class TokenHandler {
         await this.refreshToken();
       }
     } catch (err) {
+      if (err instanceof LoxoneAuthError && !err.retryable) {
+        this.log.error(`Token refresh failed, not retrying: ${err.message}`);
+        return;
+      }
       // on failure, retry with backoff until max retries
       this.refreshRetries = (this.refreshRetries || 0) + 1;
       this.log.error(`Token refresh failed (attempt ${this.refreshRetries}):`, err);

@@ -5,6 +5,7 @@ import type LoxoneDayTimerEvent from "./LoxoneEvents/LoxoneDayTimerEvent.js";
 import type LoxoneWeatherEvent from "./LoxoneEvents/LoxoneWeatherEvent.js";
 import type FileMessage from "./WebSocketMessages/FileMessage.js";
 import type TextMessage from "./WebSocketMessages/TextMessage.js";
+import type { LoxoneAuthError } from "./LoxoneAuthError.js";
 
 interface LoxoneClientEvents {
   connected: () => void;
@@ -12,6 +13,7 @@ interface LoxoneClientEvents {
   authenticated: () => void;
   ready: () => void;
   error: (err: Error) => void;
+  authentication_failed: (err: LoxoneAuthError) => void;
   text_message: (text: TextMessage) => void;
   file_message: (file: FileMessage) => void;
   stateChanged: (newState: LoxoneClientState) => void;

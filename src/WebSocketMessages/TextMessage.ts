@@ -9,6 +9,7 @@ class TextMessage {
   // oxlint-disable-next-line typescript/no-explicit-any
   value: any;
   code: number | undefined;
+  reason: string | undefined;
 
   constructor(utf8Data: string) {
     try {
@@ -18,6 +19,7 @@ class TextMessage {
       if (this.json.LL) {
         if (this.json.LL.code || this.json.LL.Code)
           this.code = Number.parseInt(this.json.LL.Code ?? this.json.LL.code);
+        if (typeof this.json.LL.reason === "string") this.reason = this.json.LL.reason;
 
         if (this.json.LL.control) {
           this.type = "control";
@@ -43,7 +45,8 @@ class TextMessage {
         let jsonText = JSON.stringify(this.value);
         if (jsonText === '"1"') jsonText = `${GREEN}"1"`;
         if (jsonText === '"0"') jsonText = `${RED}"0"`;
-        return `${this.formatCode(this.code)}${GREY} - ${maskEnc(this.control)} = ${maskProperties(jsonText, ["token", "key", "salt"])}`;
+        const reason = this.reason ? ` (reason: ${this.reason})` : "";
+        return `${this.formatCode(this.code)}${GREY} - ${maskEnc(this.control)} = ${maskProperties(jsonText, ["token", "key", "salt"])}${reason}`;
       }
       default:
         throw new Error(`Unknown message type`);

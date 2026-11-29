@@ -4,6 +4,7 @@ import { constants, publicEncrypt } from "node:crypto";
 import CommandEncryption from "./CommandEncryption.js";
 import type { AnsiLogger } from "node-ansi-logger";
 import type { LoxoneClientOptions } from "../LoxoneClientOptions.js";
+import type TokenStore from "./TokenStore.js";
 
 class Auth {
   private password: string;
@@ -25,6 +26,7 @@ class Auth {
     username: string,
     password: string,
     options: LoxoneClientOptions,
+    tokenStore?: TokenStore,
   ) {
     this.log = log;
     this.connection = connection;
@@ -38,6 +40,7 @@ class Auth {
       this.username,
       this.password,
       options,
+      tokenStore,
     );
     this.commandEncryption = new CommandEncryption(this);
   }
@@ -70,10 +73,10 @@ class Auth {
 
     // 7. generate random salt - done in constructor
 
-    // 8. auth with existing token or acquire token
+    // 8. auth with existing token, persisted token or acquire token
     if (existingToken) {
       await this.tokenHandler.authenticateWithToken(existingToken);
-    } else {
+    } else if (!(await this.tokenHandler.authenticateWithPersistedToken())) {
       await this.tokenHandler.acquireToken();
     }
 
