@@ -65,7 +65,10 @@ void test("acquired token is persisted and reused by another client", async (t) 
   await first.auth.tokenHandler.acquireToken();
   first.auth.tokenHandler.clearScheduledRefresh();
   assert.match(send.mock.calls[0].arguments[0], /^jdev\/sys\/getjwt\/[^/]+\/user\/4\//);
-  assert.equal((await stat(dir)).mode.toString(8).slice(-3), "700");
+  // Windows has no POSIX permissions
+  if (process.platform !== "win32") {
+    assert.equal((await stat(dir)).mode.toString(8).slice(-3), "700");
+  }
 
   const second = createClient(dir, { tokenType: "app" });
   assert.equal(await second.auth.tokenHandler.authenticateWithPersistedToken(), true);
