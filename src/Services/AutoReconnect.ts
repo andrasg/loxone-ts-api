@@ -10,6 +10,8 @@ class AutoReconnect {
   log: AnsiLogger;
   reconnectResolve: undefined | ((value: boolean | PromiseLike<boolean>) => void);
   reconnectDelayMs = 1000;
+  // set when retrying can't succeed (e.g. wrong password), until the next explicit connect
+  private suspended = false;
 
   constructor(client: LoxoneClient, log: AnsiLogger, autoReconnectEnabled: boolean) {
     this.autoReconnectEnabled = autoReconnectEnabled;
@@ -20,6 +22,7 @@ class AutoReconnect {
   async startAutoReconnect(existingToken?: string): Promise<void> {
     if (this.autoReconnectingInProgress) return;
     if (!this.autoReconnectEnabled) return;
+    if (this.suspended) return;
 
     this.autoReconnectingInProgress = true;
 
@@ -74,6 +77,15 @@ class AutoReconnect {
       }
       this.reconnectResolve = undefined;
     }
+  }
+
+  suspend(): void {
+    this.suspended = true;
+    this.stopAutoReconnect();
+  }
+
+  resume(): void {
+    this.suspended = false;
   }
 
   disableAutoReconnect(): void {

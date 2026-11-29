@@ -1,0 +1,82 @@
+import { mkdir } from "node:fs/promises";
+import { NodeStorageManager, type NodeStorage } from "node-persist-manager";
+import type { AnsiLogger } from "node-ansi-logger";
+import type { LoxoneTokenType } from "../LoxoneClientOptions.js";
+import { describeError } from "../Utils/ErrorFormatter.js";
+
+interface PersistedToken {
+  token: string;
+  // seconds since 2009-01-01 UTC, as returned by the Miniserver
+  validUntil: string;
+}
+
+/**
+ * Persists tokens on disk using node-persist-manager, keyed by Miniserver address, username and token type.
+ * Storage failures are logged and never propagated, so persistence can't break authentication.
+ */
+class TokenStore {
+  private storage: Promise<NodeStorage> | undefined;
+  private readonly key: string;
+
+  constructor(
+    private readonly log: AnsiLogger,
+    private readonly path: string,
+    address: string,
+    username: string,
+    tokenType: LoxoneTokenType,
+  ) {
+    this.key = JSON.stringify({ address, username, tokenType });
+  }
+
+  async load(): Promise<PersistedToken | undefined> {
+    try {
+      const storage = await this.getStorage();
+      const value = await storage.get<PersistedToken | undefined>(this.key);
+      if (typeof value?.token !== "string" || typeof value.validUntil !== "string") {
+        return undefined;
+      }
+      return value;
+    } catch (error: unknown) {
+      this.log.warn(`Could not load persisted token: ${describeError(error)}`);
+      return undefined;
+    }
+  }
+
+  async save(token: string, validUntil: string): Promise<void> {
+    try {
+      const storage = await this.getStorage();
+      await storage.set<PersistedToken>(this.key, { token, validUntil });
+      this.log.debug(`Persisted token to ${this.path}`);
+    } catch (error: unknown) {
+      this.log.warn(`Could not persist token: ${describeError(error)}`);
+    }
+  }
+
+  async remove(): Promise<void> {
+    try {
+      const storage = await this.getStorage();
+      await storage.remove(this.key);
+    } catch (error: unknown) {
+      this.log.warn(`Could not remove persisted token: ${describeError(error)}`);
+    }
+  }
+
+  private async getStorage(): Promise<NodeStorage> {
+    if (!this.storage) {
+      const storage = (async (): Promise<NodeStorage> => {
+        // tokens are credentials, keep the folder private to the current user
+        await mkdir(this.path, { recursive: true, mode: 0o700 });
+        return new NodeStorageManager({ dir: this.path }).createStorage("tokens");
+      })();
+      // allow a retry on the next call if initialization failed
+      storage.catch(() => {
+        if (this.storage === storage) this.storage = undefined;
+      });
+      this.storage = storage;
+    }
+    return await this.storage;
+  }
+}
+
+export default TokenStore;
+export type { PersistedToken };

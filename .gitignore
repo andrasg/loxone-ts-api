@@ -140,3 +140,6 @@ vite.config.ts.timestamp-*
 
 workbench.ts
 .DS_Store
+
+# loxone-ts-api token persistence
+.loxone-ts-api/
