@@ -16,6 +16,11 @@
   "type": "module",
   "main": "dist/LoxoneClient.js",
   "types": "dist/LoxoneClient.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "!**/workbench.*"
+  ],
   "scripts": {
     "clean": "rm -rf dist",
     "build": "tsc --build tsconfig.build.json",

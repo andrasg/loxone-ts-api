@@ -36,15 +36,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24.x]
+        node-version: [24.x, 26.x]
         os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -57,3 +57,15 @@ jobs:
 
       - name: Run tests
         run: node --test test/*.test.mjs
+
+      - name: Typecheck
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '24.x'
+        run: npm run typecheck
+
+      - name: Lint
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '24.x'
+        run: npm run lint
+
+      - name: Check formatting
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '24.x'
+        run: npm run format:check
