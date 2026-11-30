@@ -44,20 +44,36 @@ void test('cloudDnsLookup keeps regular DNS when it is not needed', async (t) =>
   assert.equal(dnsLookup.mock.callCount(), 1);
 });
 
-void test('isLocalUrl treats public IP addresses as remote', () => {
+void test('isLocalUrl checks the IP address of the URL, its CloudDNS hostname or its DNS answer', async (t) => {
+  const answers = { 'miniserver': '192.168.1.47', 'loxone.example.com': '203.0.113.10', 'localhost': '127.0.0.1' };
+  const dnsLookup = t.mock.method(dns, 'lookup', async (hostname) =>
+    hostname in answers ? Promise.resolve({ address: answers[hostname], family: 4 }) : Promise.reject(Object.assign(new Error('not found'), { code: 'ENOTFOUND' })),
+  );
   for (const url of [
     'http://192.168.1.47',
     'http://10.0.0.2:8080',
     'http://[fd00::1]',
     'http://127.0.0.1',
     'http://miniserver',
+    'http://localhost',
     'https://192-168-1-47.504F94123456.dyndns.loxonecloud.com',
   ]) {
-    assert.equal(isLocalUrl(new URL(url)), true, url);
+    assert.equal(await isLocalUrl(new URL(url)), true, url);
   }
-  for (const url of ['http://203.0.113.10', 'http://[2001:db8::1]', 'https://2001-db8-1c16-d74a--1.504F94123456.dyndns.loxonecloud.com:37189']) {
-    assert.equal(isLocalUrl(new URL(url)), false, url);
+  for (const url of [
+    'http://203.0.113.10',
+    'http://[2001:db8::1]',
+    'https://2001-db8-1c16-d74a--1.504F94123456.dyndns.loxonecloud.com:37189',
+    'https://loxone.example.com',
+    'http://unknown',
+  ]) {
+    assert.equal(await isLocalUrl(new URL(url)), false, url);
   }
+  // only hostnames without an IP address, encoded or not, are resolved
+  assert.deepEqual(
+    dnsLookup.mock.calls.map((call) => call.arguments[0]),
+    ['miniserver', 'localhost', 'loxone.example.com', 'unknown'],
+  );
 });
 
 void test('buildLocalUrl uses the CloudDNS hostname for https', () => {

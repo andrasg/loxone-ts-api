@@ -670,12 +670,12 @@ class LoxoneClient extends EventEmitter {
   /**
    * Checks whether the connection is remote: via a serial number, or to a public IP address according to the Miniserver
    * or the base URL
-   * @returns {boolean} true if the connection is remote
+   * @returns {Promise<boolean>} true if the connection is remote
    */
-  private isRemoteConnection(): boolean {
+  private async isRemoteConnection(): Promise<boolean> {
     if (classifyAddress(this.address) === 'mac') return true;
     if (this.isLocal !== undefined) return !this.isLocal;
-    return this.baseUrl !== undefined && !isLocalUrl(this.baseUrl);
+    return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl));
   }
 
   /**
@@ -685,7 +685,7 @@ class LoxoneClient extends EventEmitter {
   private async upgradeToLocal(): Promise<void> {
     const remoteUrl = this.baseUrl;
     const token = this.auth.tokenHandler.token;
-    if (!remoteUrl || !token || !this.isRemoteConnection()) return;
+    if (!remoteUrl || !token || !(await this.isRemoteConnection())) return;
 
     let localUrl: URL | undefined;
     try {
