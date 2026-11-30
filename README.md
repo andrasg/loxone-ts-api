@@ -155,7 +155,7 @@ let log = new AnsiLogger({ logName: 'workbench', logTimestampFormat: TimestampFo
 // instantiate the client
 let client = new LoxoneClient('192.168.1.253:80', 'user', 'pass');
 
-// alternatively use MAC address to use Loxone Remote Connect
+// alternatively use MAC address to use Loxone Remote Connect or CloudDNS
 let client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass');
 
 // sets log level to debug for more verbose logging
