@@ -9,7 +9,7 @@ Key entrypoint to the module.
         address: string,
         username: string,
         password: string,
-        clientOptions: Partial<LoxoneClientOptions>
+        clientOptions?: LoxoneClientOptions
     )
 ```
 
@@ -24,6 +24,8 @@ Key entrypoint to the module.
 | clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                                                                |
 | clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                                                                  |
 | clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                                                                            |
+| clientOptions.logLevel                | optional log level, defaults to the level of `clientOptions.logger`, or `LogLevel.INFO`                                                                                              |
+| clientOptions.logger                  | optional `AnsiLogger` to log to instead of a logger created by the client, its level is only changed when `clientOptions.logLevel` is set                                            |
 | clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                                                                 |
 | clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication                                                          |
 | clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)                                                                       |

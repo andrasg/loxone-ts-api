@@ -155,9 +155,8 @@ Enable token persistence along with it, so a code is only needed when no valid t
 ## Usage examples
 
 ```ts
+import { LoxoneClient } from 'loxone-ts-api';
 import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
-
-import LoxoneClient from './LoxoneClient.js';
 
 let log = new AnsiLogger({ logName: 'workbench', logTimestampFormat: TimestampFormat.TIME_MILLIS });
 
@@ -223,6 +222,15 @@ This will yield a log output similar to:
 [09:04:59.570] [workbench]   Full event: Not Assigned/Control/Subcontrol/total = 2446.4848200150127
 ...
 ```
+
+`toString()` and `toPath()` of events return plain text. Use `formatEvent(event)` for the colored representation the client logs.
+
+## Upgrading to 3.0
+
+- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is still available. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
+- `LoxoneClientOptions` is an interface, all its fields are optional. `client.options` holds the resolved options.
+- Event `toString()` no longer contains ANSI color codes, see `formatEvent`.
+- The structure is parsed into `LoxoneStructure`, `client.controls`, `client.states` and `client.rooms` are replaced on every `parseStructureFile()`, controls in nested subcontrols are included.
 
 ## API surface
 
