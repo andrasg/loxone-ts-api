@@ -1,5 +1,6 @@
-import type { AnsiLogger } from "node-ansi-logger";
-import type LoxoneClient from "../LoxoneClient.js";
+import type { AnsiLogger } from 'node-ansi-logger';
+
+import type LoxoneClient from '../LoxoneClient.js';
 
 class AutoReconnect {
   autoReconnectEnabled: boolean;
@@ -69,7 +70,7 @@ class AutoReconnect {
 
     // if a sleep is pending, resolve it so the loop can exit promptly
     if (this.reconnectResolve) {
-      this.log.info("Stopping pending reconnect");
+      this.log.info('Stopping pending reconnect');
       try {
         this.reconnectResolve(true);
       } catch {

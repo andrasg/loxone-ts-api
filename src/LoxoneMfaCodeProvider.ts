@@ -1,6 +1,7 @@
-import { readFile, rm } from "node:fs/promises";
-import { setTimeout as sleep } from "node:timers/promises";
-import type { LoxoneAuthError } from "./LoxoneAuthError.js";
+import { readFile, rm } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import type { LoxoneAuthError } from './LoxoneAuthError.js';
 
 /**
  * Details of a Multi-Factor Authentication login code request, passed to a {@link LoxoneMfaCodeProvider}
@@ -44,9 +45,9 @@ function isValidCode(code: string, length: number | undefined): boolean {
 
 async function readIfExists(filePath: string): Promise<string | undefined> {
   try {
-    return await readFile(filePath, "utf8");
+    return await readFile(filePath, 'utf8');
   } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
   }
 }
@@ -59,25 +60,18 @@ async function readIfExists(filePath: string): Promise<string | undefined> {
  * @param {FileMfaCodeProviderOptions} options (optional) provider options
  * @returns {LoxoneMfaCodeProvider} the provider to set as `mfaCodeProvider` client option
  */
-function fileMfaCodeProvider(
-  filePath: string,
-  options: FileMfaCodeProviderOptions = {},
-): LoxoneMfaCodeProvider {
+function fileMfaCodeProvider(filePath: string, options: FileMfaCodeProviderOptions = {}): LoxoneMfaCodeProvider {
   const pollIntervalMs = options.pollIntervalMs ?? 1000;
   return async (request) => {
     await rm(filePath, { force: true });
-    request.log(
-      `Write the login code sent to ${request.to ?? "the user's email address"} to ${filePath} until ${request.expiresAt.toLocaleString()}`,
-    );
+    request.log(`Write the login code sent to ${request.to ?? "the user's email address"} to ${filePath} until ${request.expiresAt.toLocaleString()}`);
     for (;;) {
       const code = (await readIfExists(filePath))?.trim();
       // an empty file may still be being written
       if (code) {
         await rm(filePath, { force: true });
         if (isValidCode(code, request.length)) return code;
-        request.log(
-          `Ignoring invalid login code in ${filePath}, expected ${request.length ?? "only"} digits`,
-        );
+        request.log(`Ignoring invalid login code in ${filePath}, expected ${request.length ?? 'only'} digits`);
       }
       await sleep(pollIntervalMs, undefined, { signal: request.signal });
     }

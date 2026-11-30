@@ -1,5 +1,5 @@
-import UUID from "../WebSocketMessages/UUID.js";
-import { LoxoneEvent } from "./LoxoneEvent.js";
+import UUID from '../WebSocketMessages/UUID.js';
+import { LoxoneEvent } from './LoxoneEvent.js';
 
 class LoxoneDayTimerEvent extends LoxoneEvent {
   typeName = LoxoneDayTimerEvent.name;

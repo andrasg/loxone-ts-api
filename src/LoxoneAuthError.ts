@@ -1,4 +1,4 @@
-import type TextMessage from "./WebSocketMessages/TextMessage.js";
+import type TextMessage from './WebSocketMessages/TextMessage.js';
 
 /**
  * Category of an authentication failure.
@@ -8,28 +8,20 @@ import type TextMessage from "./WebSocketMessages/TextMessage.js";
  * - "passwordLoginRefused": password-only logins are refused, a token is needed (since Config 17.2)
  * - "failed": any other failure, e.g. the Miniserver is starting
  */
-type LoxoneAuthErrorKind =
-  | "invalidCredentials"
-  | "passwordChangeRequired"
-  | "mfaRequired"
-  | "passwordLoginRefused"
-  | "failed";
+type LoxoneAuthErrorKind = 'invalidCredentials' | 'passwordChangeRequired' | 'mfaRequired' | 'passwordLoginRefused' | 'failed';
 
-type LoxoneCredential = "password" | "token";
+type LoxoneCredential = 'password' | 'token';
 
 function otpOf(response: TextMessage | undefined): Record<string, unknown> | undefined {
   const otp: unknown = response?.value?.otp;
-  return typeof otp === "object" && otp !== null
-    ? Object.fromEntries(Object.entries(otp))
-    : undefined;
+  return typeof otp === 'object' && otp !== null ? Object.fromEntries(Object.entries(otp)) : undefined;
 }
 
 function textOf(value: unknown, fallback: string): string {
-  return typeof value === "string" || typeof value === "number" ? String(value) : fallback;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 }
 
-const MFA_HINT =
-  "supply login codes with the mfaCodeProvider option, or authenticate with an existing token";
+const MFA_HINT = 'supply login codes with the mfaCodeProvider option, or authenticate with an existing token';
 
 // responses after which the Miniserver accepts a login code on a new connection
 const CODE_REQUESTING_RESPONSES = new Set([460, 463, 464, 465]);
@@ -54,7 +46,7 @@ class LoxoneAuthError extends Error {
     options?: ErrorOptions,
   ) {
     super(message, options);
-    this.name = "LoxoneAuthError";
+    this.name = 'LoxoneAuthError';
     this.code = response?.code;
     this.reason = response?.reason;
     this.otp = otpOf(response);
@@ -65,7 +57,7 @@ class LoxoneAuthError extends Error {
    * @returns {boolean} true for transient failures
    */
   get retryable(): boolean {
-    return this.kind === "failed";
+    return this.kind === 'failed';
   }
 
   /**
@@ -74,86 +66,68 @@ class LoxoneAuthError extends Error {
    * @returns {boolean} true if acquiring the token can be repeated with a login code
    */
   get awaitsLoginCode(): boolean {
-    return (
-      this.code !== undefined &&
-      CODE_REQUESTING_RESPONSES.has(this.code) &&
-      this.otp?.attemptsLeft !== 0
-    );
+    return this.code !== undefined && CODE_REQUESTING_RESPONSES.has(this.code) && this.otp?.attemptsLeft !== 0;
   }
 
-  static fromResponse(
-    action: string,
-    response: TextMessage,
-    credential: LoxoneCredential,
-  ): LoxoneAuthError {
+  static fromResponse(action: string, response: TextMessage, credential: LoxoneCredential): LoxoneAuthError {
     const { kind, detail } = LoxoneAuthError.describe(response, credential);
-    const reason = response.reason ? `, reason ${response.reason}` : "";
-    return new LoxoneAuthError(
-      `${action} failed: ${detail} (code ${response.code}${reason})`,
-      kind,
-      response,
-    );
+    const reason = response.reason ? `, reason ${response.reason}` : '';
+    return new LoxoneAuthError(`${action} failed: ${detail} (code ${response.code}${reason})`, kind, response);
   }
 
-  private static describe(
-    response: TextMessage,
-    credential: LoxoneCredential,
-  ): { kind: LoxoneAuthErrorKind; detail: string } {
+  private static describe(response: TextMessage, credential: LoxoneCredential): { kind: LoxoneAuthErrorKind; detail: string } {
     const otp = otpOf(response) ?? {};
     switch (response.code) {
       case 401:
-        if (response.reason === "pwdChangeRequired") {
+        if (response.reason === 'pwdChangeRequired') {
           return {
-            kind: "passwordChangeRequired",
-            detail: "the user has to set a new password first, e.g. in the Loxone App",
+            kind: 'passwordChangeRequired',
+            detail: 'the user has to set a new password first, e.g. in the Loxone App',
           };
         }
         return {
-          kind: "invalidCredentials",
-          detail:
-            credential === "token"
-              ? "the token is invalid or expired"
-              : "wrong username or password",
+          kind: 'invalidCredentials',
+          detail: credential === 'token' ? 'the token is invalid or expired' : 'wrong username or password',
         };
       case 460:
         return {
-          kind: "mfaRequired",
-          detail: `Multi-Factor Authentication required, a login code was ${otp.mail === "alreadySent" ? "already " : ""}sent to ${textOf(otp.to, "the user's email address")}, ${MFA_HINT}`,
+          kind: 'mfaRequired',
+          detail: `Multi-Factor Authentication required, a login code was ${otp.mail === 'alreadySent' ? 'already ' : ''}sent to ${textOf(otp.to, "the user's email address")}, ${MFA_HINT}`,
         };
       case 461:
         return {
-          kind: "mfaRequired",
-          detail: `Multi-Factor Authentication required, but the login code email could not be sent (${textOf(otp.reason, "unknown reason")}), ${MFA_HINT}`,
+          kind: 'mfaRequired',
+          detail: `Multi-Factor Authentication required, but the login code email could not be sent (${textOf(otp.reason, 'unknown reason')}), ${MFA_HINT}`,
         };
       case 462:
         return {
-          kind: "mfaRequired",
+          kind: 'mfaRequired',
           detail: `Multi-Factor Authentication required, but the user has no usable email address, ${MFA_HINT}`,
         };
       case 463:
       case 464:
       case 465:
         return {
-          kind: "mfaRequired",
+          kind: 'mfaRequired',
           detail: `Multi-Factor Authentication login code was not accepted, ${MFA_HINT}`,
         };
       case 466:
         return {
-          kind: "mfaRequired",
-          detail: `Multi-Factor Authentication login code entry is locked, retry after ${textOf(otp.retryAfter, "some")} seconds`,
+          kind: 'mfaRequired',
+          detail: `Multi-Factor Authentication login code entry is locked, retry after ${textOf(otp.retryAfter, 'some')} seconds`,
         };
       case 467:
         return {
-          kind: "passwordLoginRefused",
-          detail: "password-only login refused, a token is needed",
+          kind: 'passwordLoginRefused',
+          detail: 'password-only login refused, a token is needed',
         };
       case 478:
         return {
-          kind: "invalidCredentials",
-          detail: "the token was invalidated because Multi-Factor Authentication was enabled",
+          kind: 'invalidCredentials',
+          detail: 'the token was invalidated because Multi-Factor Authentication was enabled',
         };
       default:
-        return { kind: "failed", detail: `unexpected response` };
+        return { kind: 'failed', detail: `unexpected response` };
     }
   }
 }

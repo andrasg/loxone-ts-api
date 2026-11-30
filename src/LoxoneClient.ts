@@ -1,31 +1,33 @@
-import type LoxoneClientEvents from "./LoxoneClientEvents.js";
-import type FileMessage from "./WebSocketMessages/FileMessage.js";
-import WebSocketConnection from "./Services/WebSocketConnection.js";
-import Auth from "./Services/Auth.js";
-import type TextMessage from "./WebSocketMessages/TextMessage.js";
-import LoxoneClientState from "./LoxoneClientState.js";
-import AutoReconnect from "./Services/AutoReconnect.js";
-import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from "node-ansi-logger";
-import { exit } from "node:process";
-import LoxoneValueEvent from "./LoxoneEvents/LoxoneValueEvent.js";
-import LoxoneTextEvent from "./LoxoneEvents/LoxoneTextEvent.js";
-import { LoxoneClientOptions } from "./LoxoneClientOptions.js";
-import Control from "./Structure/Control.js";
-import State from "./Structure/State.js";
-import Room from "./Structure/Room.js";
-import LoxoneEnrichableEvent from "./LoxoneEvents/LoxoneEnrichableEvent.js";
-import UUID from "./WebSocketMessages/UUID.js";
-import LoxoneWeatherEvent from "./LoxoneEvents/LoxoneWeatherEvent.js";
-import LoxoneDayTimerEvent from "./LoxoneEvents/LoxoneDayTimerEvent.js";
-import type { LoxoneEvent } from "./LoxoneEvents/LoxoneEvent.js";
-import { EventEmitter } from "node:events";
-import { resolveBaseUrl } from "./Services/AddressResolver.js";
-import { describeError } from "./Utils/ErrorFormatter.js";
-import TokenStore from "./Services/TokenStore.js";
-import { LoxoneAuthError } from "./LoxoneAuthError.js";
-import { isValidCode } from "./LoxoneMfaCodeProvider.js";
+import { EventEmitter } from 'node:events';
+import { exit } from 'node:process';
 
-type LogLevelName = "none" | "fatal" | "error" | "warn" | "notice" | "info" | "debug";
+import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from 'node-ansi-logger';
+
+import { LoxoneAuthError } from './LoxoneAuthError.js';
+import type LoxoneClientEvents from './LoxoneClientEvents.js';
+import { LoxoneClientOptions } from './LoxoneClientOptions.js';
+import LoxoneClientState from './LoxoneClientState.js';
+import LoxoneDayTimerEvent from './LoxoneEvents/LoxoneDayTimerEvent.js';
+import LoxoneEnrichableEvent from './LoxoneEvents/LoxoneEnrichableEvent.js';
+import type { LoxoneEvent } from './LoxoneEvents/LoxoneEvent.js';
+import LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
+import LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
+import LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
+import { isValidCode } from './LoxoneMfaCodeProvider.js';
+import { resolveBaseUrl } from './Services/AddressResolver.js';
+import Auth from './Services/Auth.js';
+import AutoReconnect from './Services/AutoReconnect.js';
+import TokenStore from './Services/TokenStore.js';
+import WebSocketConnection from './Services/WebSocketConnection.js';
+import Control from './Structure/Control.js';
+import Room from './Structure/Room.js';
+import State from './Structure/State.js';
+import { describeError } from './Utils/ErrorFormatter.js';
+import type FileMessage from './WebSocketMessages/FileMessage.js';
+import type TextMessage from './WebSocketMessages/TextMessage.js';
+import UUID from './WebSocketMessages/UUID.js';
+
+type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
 
 export interface LoxoneFindResult {
   controls: Control[];
@@ -38,7 +40,7 @@ export class LoxoneControlError extends Error {
     public readonly response: TextMessage,
   ) {
     super(message);
-    this.name = "LoxoneControlError";
+    this.name = 'LoxoneControlError';
   }
 }
 
@@ -52,14 +54,14 @@ class LoginCodeRequestAborted extends Error {}
 async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   const aborted = new Promise<never>((_resolve, reject) => {
     if (signal.aborted) reject(signal.reason);
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   return Promise.race([promise, aborted]);
 }
 
 function numberOf(value: unknown): number | undefined {
-  const number = typeof value === "string" ? Number(value) : value;
-  return typeof number === "number" && Number.isFinite(number) ? number : undefined;
+  const number = typeof value === 'string' ? Number(value) : value;
+  return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
 }
 
 class LoxoneClient extends EventEmitter {
@@ -112,17 +114,9 @@ class LoxoneClient extends EventEmitter {
    * @param {string} password Password for the user
    * @param {Partial<LoxoneClientOptions>} clientOptions (optional) client options for configuring the Loxone client
    */
-  constructor(
-    address: string,
-    username: string,
-    password: string,
-    clientOptions: Partial<LoxoneClientOptions> = new LoxoneClientOptions(),
-  ) {
+  constructor(address: string, username: string, password: string, clientOptions: Partial<LoxoneClientOptions> = new LoxoneClientOptions()) {
     super();
-    const options =
-      clientOptions instanceof LoxoneClientOptions
-        ? clientOptions
-        : new LoxoneClientOptions(clientOptions);
+    const options = clientOptions instanceof LoxoneClientOptions ? clientOptions : new LoxoneClientOptions(clientOptions);
 
     this.log = new AnsiLogger({
       logName: LoxoneClient.name,
@@ -131,27 +125,13 @@ class LoxoneClient extends EventEmitter {
     });
     this.address = address;
     this.username = username;
-    this.webSocketConnection = new WebSocketConnection(
-      this,
-      this.log,
-      this.COMMAND_TIMEOUT,
-      options.messageLogEnabled,
-    );
-    const tokenStore = options.tokenPersistenceEnabled
-      ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType)
-      : undefined;
-    this.auth = new Auth(
-      this.log,
-      this.webSocketConnection,
-      username,
-      password,
-      options,
-      tokenStore,
-    );
+    this.webSocketConnection = new WebSocketConnection(this, this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled);
+    const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
+    this.auth = new Auth(this.log, this.webSocketConnection, username, password, options, tokenStore);
     this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
     this.options = options;
 
-    this.rooms.set(UUID.empty.stringValue, new Room(UUID.empty, "<N/A>"));
+    this.rooms.set(UUID.empty.stringValue, new Room(UUID.empty, '<N/A>'));
   }
 
   /**
@@ -161,7 +141,7 @@ class LoxoneClient extends EventEmitter {
    */
   async connect(existingToken?: string): Promise<void> {
     if (this._state !== LoxoneClientState.disconnected && this._state !== LoxoneClientState.error) {
-      this.log.warn("Not in disconnected or error state, ignoring connect call");
+      this.log.warn('Not in disconnected or error state, ignoring connect call');
       return;
     }
     this.autoReconnect.resume();
@@ -188,7 +168,7 @@ class LoxoneClient extends EventEmitter {
       let codeExpiresAt: Date | undefined;
       for (;;) {
         await this.webSocketConnection.connect(this.baseUrl);
-        this.log.info("Connected");
+        this.log.info('Connected');
         this.setState(LoxoneClientState.connected);
 
         this.setState(LoxoneClientState.authenticating);
@@ -201,8 +181,8 @@ class LoxoneClient extends EventEmitter {
         }
       }
       this.setState(LoxoneClientState.authenticated);
-      this.log.info("Authenticated");
-      this.emit("authenticated");
+      this.log.info('Authenticated');
+      this.emit('authenticated');
 
       // 6. enable keep-alive
       if (this.options.keepAliveEnabled) {
@@ -211,25 +191,25 @@ class LoxoneClient extends EventEmitter {
 
       // 7. we're ready
       this.setState(LoxoneClientState.ready);
-      this.log.info("LoxoneClient is ready to receive commands");
-      this.emit("ready");
+      this.log.info('LoxoneClient is ready to receive commands');
+      this.emit('ready');
 
       // 7. re-enable updates if this is a reconnect and they were enabled before
       if (this.enableUpdatesRequested) {
-        this.log.info("Re-enabling binary updates after reconnect");
+        this.log.info('Re-enabling binary updates after reconnect');
         await this.enableUpdates();
       }
     } catch (error: unknown) {
       if (error instanceof LoginCodeRequestAborted) {
-        this.log.info("Stopped waiting for the login code, as the client was disconnected");
+        this.log.info('Stopped waiting for the login code, as the client was disconnected');
         return;
       }
       this.log.error(`Could not connect: ${describeError(error)}`, error);
       this.setState(LoxoneClientState.error);
       if (error instanceof LoxoneAuthError) {
-        this.emit("authentication_failed", error);
+        this.emit('authentication_failed', error);
         if (!error.retryable) {
-          this.log.error("Not reconnecting automatically, as retrying authentication would fail");
+          this.log.error('Not reconnecting automatically, as retrying authentication would fail');
           this.autoReconnect.suspend();
           return;
         }
@@ -245,22 +225,17 @@ class LoxoneClient extends EventEmitter {
    * @param {Date | undefined} previousExpiresAt Expiry of the previously requested code
    * @returns {Promise<{ otpCode: string; codeExpiresAt: Date }>} The login code and its expiry
    */
-  private async requestLoginCode(
-    error: unknown,
-    previousExpiresAt: Date | undefined,
-  ): Promise<{ otpCode: string; codeExpiresAt: Date }> {
+  private async requestLoginCode(error: unknown, previousExpiresAt: Date | undefined): Promise<{ otpCode: string; codeExpiresAt: Date }> {
     const provider = this.options.mfaCodeProvider;
     if (!provider || !(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
 
     // the Miniserver closes the websocket after the response, the code is sent on a new connection
     this.autoReconnect.suspend();
-    this.webSocketConnection.cleanupAfterDisconnectOrError(
-      "Multi-Factor Authentication login code required",
-    );
+    this.webSocketConnection.cleanupAfterDisconnectOrError('Multi-Factor Authentication login code required');
     this.setState(LoxoneClientState.waitingForMfaCode);
 
     const otp = error.otp ?? {};
-    const to = typeof otp.to === "string" ? otp.to : undefined;
+    const to = typeof otp.to === 'string' ? otp.to : undefined;
     const length = numberOf(otp.length);
     const attemptsLeft = numberOf(otp.attemptsLeft);
     const expiresIn = numberOf(otp.expiresIn);
@@ -271,20 +246,18 @@ class LoxoneClient extends EventEmitter {
 
     const recipient = to ?? "the user's email address";
     const reasons: Record<number, string> = {
-      460: `a login code was ${otp.mail === "alreadySent" ? "already " : ""}sent to ${recipient}`,
-      463: `the login code was wrong, ${attemptsLeft ?? "some"} attempts left`,
+      460: `a login code was ${otp.mail === 'alreadySent' ? 'already ' : ''}sent to ${recipient}`,
+      463: `the login code was wrong, ${attemptsLeft ?? 'some'} attempts left`,
       464: `the login code expired, a new one was sent to ${recipient}`,
-      465: "the login code was replaced by a newer one, use the latest email",
+      465: 'the login code was replaced by a newer one, use the latest email',
     };
-    this.log.info(
-      `Multi-Factor Authentication: ${reasons[error.code ?? 460]}, waiting for the code until ${codeExpiresAt.toLocaleString()}`,
-    );
+    this.log.info(`Multi-Factor Authentication: ${reasons[error.code ?? 460]}, waiting for the code until ${codeExpiresAt.toLocaleString()}`);
 
     const disconnect = new AbortController();
     const expiry = new AbortController();
     this.loginCodeAbort = disconnect;
     const expiryTimer = setTimeout(() => {
-      expiry.abort(new Error("Login code expired"));
+      expiry.abort(new Error('Login code expired'));
     }, codeExpiresAt.getTime() - Date.now());
     const signal = AbortSignal.any([disconnect.signal, expiry.signal]);
     try {
@@ -302,11 +275,11 @@ class LoxoneClient extends EventEmitter {
         }),
         signal,
       );
-      const otpCode = typeof code === "string" ? code.trim() : "";
+      const otpCode = typeof code === 'string' ? code.trim() : '';
       if (!isValidCode(otpCode, length)) {
         throw new LoxoneAuthError(
-          `Multi-Factor Authentication failed: the login code provider returned an invalid code, expected ${length ?? "only"} digits`,
-          "mfaRequired",
+          `Multi-Factor Authentication failed: the login code provider returned an invalid code, expected ${length ?? 'only'} digits`,
+          'mfaRequired',
           error.response,
         );
       }
@@ -318,12 +291,7 @@ class LoxoneClient extends EventEmitter {
       const detail = expiry.signal.aborted
         ? `no login code was supplied until it expired at ${codeExpiresAt.toLocaleString()}`
         : `the login code provider failed: ${describeError(providerError)}`;
-      throw new LoxoneAuthError(
-        `Multi-Factor Authentication failed: ${detail}`,
-        "mfaRequired",
-        error.response,
-        { cause: providerError },
-      );
+      throw new LoxoneAuthError(`Multi-Factor Authentication failed: ${detail}`, 'mfaRequired', error.response, { cause: providerError });
     } finally {
       clearTimeout(expiryTimer);
       this.loginCodeAbort = undefined;
@@ -337,11 +305,9 @@ class LoxoneClient extends EventEmitter {
   // oxlint-disable-next-line typescript/no-explicit-any
   async getStructureFile(): Promise<any> {
     try {
-      const structureFileMessage = await this.sendFileCommand("data/LoxAPP3.json");
+      const structureFileMessage = await this.sendFileCommand('data/LoxAPP3.json');
       this.structureFile = structureFileMessage.data;
-      this.log.info(
-        `Received structure file with last modified: ${this.structureFile.lastModified}`,
-      );
+      this.log.info(`Received structure file with last modified: ${this.structureFile.lastModified}`);
       return this.structureFile;
     } catch (error: unknown) {
       this.log.error(`Could not get structure file: ${describeError(error)}`, error);
@@ -354,9 +320,9 @@ class LoxoneClient extends EventEmitter {
    */
   async enableUpdates(): Promise<void> {
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot enable updates");
+      this.ensureReadyState('Not connected and authenticated, cannot enable updates');
       this.enableUpdatesRequested = true;
-      await this.webSocketConnection.sendUnencryptedTextCommand("jdev/sps/enablebinstatusupdate");
+      await this.webSocketConnection.sendUnencryptedTextCommand('jdev/sps/enablebinstatusupdate');
     } catch (error: unknown) {
       this.log.error(`Could not enable updates: ${describeError(error)}`, error);
       throw new Error(`Could not enable updates: ${describeError(error)}`, { cause: error });
@@ -372,7 +338,7 @@ class LoxoneClient extends EventEmitter {
     try {
       this.setState(LoxoneClientState.disconnecting);
 
-      this.loginCodeAbort?.abort(new Error("Disconnect initiated"));
+      this.loginCodeAbort?.abort(new Error('Disconnect initiated'));
       this.autoReconnect.disableAutoReconnect();
 
       // stop token refresh timer
@@ -386,7 +352,7 @@ class LoxoneClient extends EventEmitter {
       this.log.error(`Error while disconnecting: ${describeError(error)}`, error);
     } finally {
       // disconnect websocket
-      this.webSocketConnection?.cleanupAfterDisconnectOrError("Disconnect initiated");
+      this.webSocketConnection?.cleanupAfterDisconnectOrError('Disconnect initiated');
       this.setState(LoxoneClientState.disconnected);
     }
   }
@@ -397,7 +363,7 @@ class LoxoneClient extends EventEmitter {
    */
   async checkToken(token?: string): Promise<void> {
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot check token");
+      this.ensureReadyState('Not connected and authenticated, cannot check token');
       await this.auth.tokenHandler.checkToken(token);
     } catch (error: unknown) {
       this.log.error(`Could not check token: ${describeError(error)}`, error);
@@ -410,7 +376,7 @@ class LoxoneClient extends EventEmitter {
    */
   async refreshToken(): Promise<void> {
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot refresh token");
+      this.ensureReadyState('Not connected and authenticated, cannot refresh token');
       await this.auth.tokenHandler.refreshToken();
     } catch (error: unknown) {
       this.log.error(`Could not refresh token: ${describeError(error)}`, error);
@@ -424,12 +390,9 @@ class LoxoneClient extends EventEmitter {
    * @param {number} timeoutOverride (optional) timeoutoverride for this command
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    */
-  async sendTextCommand(
-    command: string,
-    timeoutOverride = this.COMMAND_TIMEOUT,
-  ): Promise<TextMessage> {
+  async sendTextCommand(command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot send command");
+      this.ensureReadyState('Not connected and authenticated, cannot send command');
       const encrypted = !this.isGen2;
       return await this.webSocketConnection?.sendCommand(command, encrypted, timeoutOverride);
     } catch (error: unknown) {
@@ -446,12 +409,9 @@ class LoxoneClient extends EventEmitter {
    * @param {number} timeoutOverride (optional) timeoutoverride for this command
    * @returns {Promise<FileMessage>} The file contents as a FileMessage
    */
-  async sendFileCommand(
-    filename: string,
-    timeoutOverride = this.COMMAND_TIMEOUT,
-  ): Promise<FileMessage> {
+  async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot send command");
+      this.ensureReadyState('Not connected and authenticated, cannot send command');
       return await this.webSocketConnection?.sendUnencryptedFileCommand(filename, timeoutOverride);
     } catch (error: unknown) {
       this.log.error(`${filename} - Could not send file command: ${describeError(error)}`, error);
@@ -470,53 +430,31 @@ class LoxoneClient extends EventEmitter {
    * @throws {LoxoneControlError} If the response code is not 200 or its value is the string "0".
    * @throws {Error} If the client is not ready or the transport fails; preserves the original cause.
    */
-  async control(
-    uuid: string | UUID,
-    command: string,
-    timeoutOverride = this.COMMAND_TIMEOUT,
-  ): Promise<TextMessage> {
+  async control(uuid: string | UUID, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
     try {
-      this.ensureReadyState("Not connected and authenticated, cannot send command");
+      this.ensureReadyState('Not connected and authenticated, cannot send command');
       if (this.isStructureFileParsed && !this.controls.has(controlUuid)) {
-        this.log.warn(
-          `Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`,
-        );
+        this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
       }
 
       const encrypted = !this.isGen2;
       const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
-      const response = await this.webSocketConnection.sendCommand<TextMessage>(
-        fullCommand,
-        encrypted,
-        timeoutOverride,
-      );
+      const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeoutOverride);
       if (response.code !== 200) {
-        const reason = response.code === 404 ? "control not found" : "response was not 200 OK";
-        throw new LoxoneControlError(
-          `${controlUuid}/${command} - ${reason} (response.code = ${response.code})`,
-          response,
-        );
+        const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
+        throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
       }
-      if (response.value === "0") {
-        throw new LoxoneControlError(
-          `${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`,
-          response,
-        );
+      if (response.value === '0') {
+        throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
       }
       return response;
     } catch (error: unknown) {
-      this.log.error(
-        `${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`,
-        error,
-      );
+      this.log.error(`${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`, error);
       if (error instanceof LoxoneControlError) throw error;
-      throw new Error(
-        `${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`,
-        {
-          cause: error,
-        },
-      );
+      throw new Error(`${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`, {
+        cause: error,
+      });
     }
   }
 
@@ -529,62 +467,49 @@ class LoxoneClient extends EventEmitter {
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
     const query = searchString.toLowerCase();
-    const matchAll = query === "" || query === "*";
+    const matchAll = query === '' || query === '*';
     let openedConnection = false;
     const autoReconnectEnabled = this.autoReconnect.autoReconnectEnabled;
 
     try {
       if (!this.isStructureFileParsed) {
         if (!this.structureFile && this.state !== LoxoneClientState.ready) {
-          if (
-            this.autoReconnect.autoReconnectingInProgress ||
-            (this.state !== LoxoneClientState.disconnected &&
-              this.state !== LoxoneClientState.error)
-          ) {
+          if (this.autoReconnect.autoReconnectingInProgress || (this.state !== LoxoneClientState.disconnected && this.state !== LoxoneClientState.error)) {
             throw new Error(`Cannot find while client is ${this.state}`);
           }
           // A one-shot lookup must not retry indefinitely on connection failure.
           this.autoReconnect.disableAutoReconnect();
           openedConnection = true;
           await this.connect();
-          this.ensureReadyState("Not connected and authenticated, cannot find");
+          this.ensureReadyState('Not connected and authenticated, cannot find');
         }
         await this.parseStructureFile();
       }
 
       const fieldsFor = (control: Control): { category: string; room: string; control: string } => {
-        const categoryUuid: unknown =
-          control.structureSection.cat ?? control.parent?.structureSection.cat;
-        const categoryName: unknown =
-          typeof categoryUuid === "string"
-            ? this.structureFile?.cats?.[categoryUuid]?.name
-            : undefined;
+        const categoryUuid: unknown = control.structureSection.cat ?? control.parent?.structureSection.cat;
+        const categoryName: unknown = typeof categoryUuid === 'string' ? this.structureFile?.cats?.[categoryUuid]?.name : undefined;
         return {
-          category: typeof categoryName === "string" ? categoryName : "",
+          category: typeof categoryName === 'string' ? categoryName : '',
           room: control.room.name,
           control: control.parent ? `${control.parent.name}/${control.name}` : control.name,
         };
       };
-      const matches = (fields: string[]): boolean =>
-        matchAll || fields.some((field) => field.toLowerCase().includes(query));
-      const controls = [...this.controls.values()].filter((control) =>
-        matches(Object.values(fieldsFor(control))),
-      );
-      const states = [...this.states.values()].filter((state) =>
-        matches([...Object.values(fieldsFor(state.parentControl)), state.name]),
-      );
+      const matches = (fields: string[]): boolean => matchAll || fields.some((field) => field.toLowerCase().includes(query));
+      const controls = [...this.controls.values()].filter((control) => matches(Object.values(fieldsFor(control))));
+      const states = [...this.states.values()].filter((state) => matches([...Object.values(fieldsFor(state.parentControl)), state.name]));
 
       // Diagnostic output is intentional and independent of the client's log level.
       // oxlint-disable-next-line no-console
       console.table([
         ...controls.map((control) => ({
-          kind: "control",
+          kind: 'control',
           uuid: control.uuid,
           ...fieldsFor(control),
-          state: "",
+          state: '',
         })),
         ...states.map((state) => ({
-          kind: "state",
+          kind: 'state',
           uuid: state.uuid.stringValue,
           ...fieldsFor(state.parentControl),
           state: state.name,
@@ -628,7 +553,7 @@ class LoxoneClient extends EventEmitter {
     // create a map of potential event UUIDs to room and control names with state names
     for (const controlUuidString in this.structureFile.controls) {
       const controlSection = this.structureFile.controls[controlUuidString];
-      if (!controlSection.type || controlSection.type === "SystemScheme") continue;
+      if (!controlSection.type || controlSection.type === 'SystemScheme') continue;
       // lookup room
       let room;
       if (controlSection.room) {
@@ -674,7 +599,7 @@ class LoxoneClient extends EventEmitter {
    * @param {LogLevel | LogLevelName} level The log level to set
    */
   setLogLevel(level: LogLevel | LogLevelName): void {
-    if (typeof level === "string") {
+    if (typeof level === 'string') {
       const normalizedLevel = level.trim().toUpperCase();
       const logLevelMap: Record<string, LogLevel> = {
         NONE: LogLevel.NONE,
@@ -699,21 +624,21 @@ class LoxoneClient extends EventEmitter {
   private wireUpEvents(): void {
     if (this.wired) return;
 
-    this.webSocketConnection.on("disconnected", (reason: string) => {
+    this.webSocketConnection.on('disconnected', (reason: string) => {
       this.log.warn(`Disconnected: ${reason}`);
       if (this._state !== LoxoneClientState.error) this.setState(LoxoneClientState.disconnected);
     });
-    this.webSocketConnection.on("error", (error: Error) => {
+    this.webSocketConnection.on('error', (error: Error) => {
       this.log.error(`Connection error: ${error.message}`, error);
       this.setState(LoxoneClientState.error);
     });
 
-    this.webSocketConnection.on("disconnected", () => {
+    this.webSocketConnection.on('disconnected', () => {
       void this.autoReconnect.startAutoReconnect().catch((error: unknown) => {
         this.log.error(`Failed to start auto reconnect: ${describeError(error)}`, error);
       });
     });
-    this.webSocketConnection.on("connected", () => {
+    this.webSocketConnection.on('connected', () => {
       try {
         this.autoReconnect.stopAutoReconnect();
       } catch (error: unknown) {
@@ -722,16 +647,16 @@ class LoxoneClient extends EventEmitter {
     });
 
     // forward events from the underlying connection to this client
-    this.webSocketConnection.on("connected", () => this.emit("connected"));
-    this.webSocketConnection.on("disconnected", (reason) => this.emit("disconnected", reason));
-    this.webSocketConnection.on("error", (error) => this.emit("error", error));
-    this.webSocketConnection.on("text_message", (message) => this.emit("text_message", message));
-    this.webSocketConnection.on("file_message", (message) => this.emit("file_message", message));
+    this.webSocketConnection.on('connected', () => this.emit('connected'));
+    this.webSocketConnection.on('disconnected', (reason) => this.emit('disconnected', reason));
+    this.webSocketConnection.on('error', (error) => this.emit('error', error));
+    this.webSocketConnection.on('text_message', (message) => this.emit('text_message', message));
+    this.webSocketConnection.on('file_message', (message) => this.emit('file_message', message));
 
-    this.webSocketConnection.on("event_table_values", (eventTable: LoxoneValueEvent[]) => {
+    this.webSocketConnection.on('event_table_values', (eventTable: LoxoneValueEvent[]) => {
       this.filterAndLogAndEmitEvents(eventTable);
     });
-    this.webSocketConnection.on("event_table_text", (eventTable: LoxoneTextEvent[]) => {
+    this.webSocketConnection.on('event_table_text', (eventTable: LoxoneTextEvent[]) => {
       this.filterAndLogAndEmitEvents(eventTable);
     });
 
@@ -742,9 +667,7 @@ class LoxoneClient extends EventEmitter {
     let filteredEventTable = eventTable;
     // filter by watchlist
     if (this.uuidWatchlist.size > 0) {
-      filteredEventTable = eventTable.filter((event) =>
-        this.uuidWatchlist.has(event.uuid.stringValue),
-      );
+      filteredEventTable = eventTable.filter((event) => this.uuidWatchlist.has(event.uuid.stringValue));
     }
     filteredEventTable.forEach((event) => {
       // enrich if we have the data
@@ -760,20 +683,17 @@ class LoxoneClient extends EventEmitter {
           }
         }
       }
-      if (
-        this.options.messageLogEnabled &&
-        (this.options.logAllEvents || this.uuidWatchlist.size > 0)
-      ) {
+      if (this.options.messageLogEnabled && (this.options.logAllEvents || this.uuidWatchlist.size > 0)) {
         this.log.debug(`Loxone event: ${event.toString()}`);
       }
       if (event instanceof LoxoneValueEvent) {
-        this.emit("event_value", event);
+        this.emit('event_value', event);
       } else if (event instanceof LoxoneTextEvent) {
-        this.emit("event_text", event);
+        this.emit('event_text', event);
       } else if (event instanceof LoxoneDayTimerEvent) {
-        this.emit("event_daytimer", event);
+        this.emit('event_daytimer', event);
       } else if (event instanceof LoxoneWeatherEvent) {
-        this.emit("event_weather", event);
+        this.emit('event_weather', event);
       }
     });
   }
@@ -816,9 +736,9 @@ class LoxoneClient extends EventEmitter {
   }
 
   private async checkVersion(): Promise<void> {
-    const response = await fetch(new URL("jdev/cfg/apiKey", this.baseUrl));
+    const response = await fetch(new URL('jdev/cfg/apiKey', this.baseUrl));
     if (response.status === 503) {
-      throw new Error("Miniserver is rebooting");
+      throw new Error('Miniserver is rebooting');
     }
     if (!response.ok) {
       this.log.error(`Failed to check version: ${response.status}`, response);
@@ -827,7 +747,7 @@ class LoxoneClient extends EventEmitter {
     // oxlint-disable-next-line typescript/no-explicit-any
     const data: any = await response.json();
 
-    if (data.LL?.Code !== "200") {
+    if (data.LL?.Code !== '200') {
       this.log.error(`Invalid reponse code: ${data.LL?.Code}`, data.LL);
       throw new Error(`Invalid reponse code: ${data.LL?.Code}`);
     }
@@ -835,7 +755,7 @@ class LoxoneClient extends EventEmitter {
     const jsonString = data.LL.value.replace(/'/g, '"');
     const dataJson = JSON.parse(jsonString);
     const version = dataJson.version;
-    const versionParts = version.split(".");
+    const versionParts = version.split('.');
     if (versionParts[0] < 11 || (versionParts[0] === 11 && versionParts[1] < 2)) {
       this.log.error(`Unsupported Loxone firmware version, needs to be at least 11.2: ${version}`);
       exit(1);
@@ -856,7 +776,7 @@ class LoxoneClient extends EventEmitter {
     if (this._state !== state) {
       this._state = state;
       this.log.info(`State changed to: ${YELLOW}${state}${nf}`);
-      this.emit("stateChanged", state);
+      this.emit('stateChanged', state);
     }
   }
 
@@ -866,36 +786,23 @@ class LoxoneClient extends EventEmitter {
     return super.on(event, listener as (...args: any[]) => void);
   }
 
-  override once<K extends keyof LoxoneClientEvents>(
-    event: K,
-    listener: LoxoneClientEvents[K],
-  ): this {
+  override once<K extends keyof LoxoneClientEvents>(event: K, listener: LoxoneClientEvents[K]): this {
     // oxlint-disable-next-line typescript/no-explicit-any
     return super.once(event, listener as (...args: any[]) => void);
   }
 
-  override off<K extends keyof LoxoneClientEvents>(
-    event: K,
-    listener: LoxoneClientEvents[K],
-  ): this {
+  override off<K extends keyof LoxoneClientEvents>(event: K, listener: LoxoneClientEvents[K]): this {
     // oxlint-disable-next-line typescript/no-explicit-any
     return super.off(event, listener as (...args: any[]) => void);
   }
 
-  override emit<K extends keyof LoxoneClientEvents>(
-    event: K,
-    ...args: Parameters<LoxoneClientEvents[K]>
-  ): boolean {
+  override emit<K extends keyof LoxoneClientEvents>(event: K, ...args: Parameters<LoxoneClientEvents[K]>): boolean {
     return super.emit(event, ...args);
   }
 }
 
 export { LoxoneAuthError };
-export type { LoxoneAuthErrorKind } from "./LoxoneAuthError.js";
-export { fileMfaCodeProvider } from "./LoxoneMfaCodeProvider.js";
-export type {
-  FileMfaCodeProviderOptions,
-  LoxoneMfaCodeProvider,
-  LoxoneMfaCodeRequest,
-} from "./LoxoneMfaCodeProvider.js";
+export type { LoxoneAuthErrorKind } from './LoxoneAuthError.js';
+export { fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
+export type { FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
 export default LoxoneClient;

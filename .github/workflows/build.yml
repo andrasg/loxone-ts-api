@@ -1,21 +1,21 @@
 name: Build
 
 on:
-    push:
-        branches-ignore: ['main']
-        tags-ignore:
-            - 'v*'
-    pull_request:
-    workflow_dispatch:
-      inputs:
-        skip_ci:
-          description: 'Set to "true" to skip CI when running manually'
-          required: false
-          default: 'false'
+  push:
+    branches-ignore: ['main']
+    tags-ignore:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      skip_ci:
+        description: 'Set to "true" to skip CI when running manually'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
-    
+
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
@@ -43,15 +43,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Use Node.js ${{ matrix.node-version }} 
+      - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-            
+
       - name: Install dependencies
         run: npm ci
-  
+
       - name: Build the project
         run: npm run build
 

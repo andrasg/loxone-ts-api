@@ -1,5 +1,5 @@
-import type Room from "./Room.js";
-import type State from "./State.js";
+import type Room from './Room.js';
+import type State from './State.js';
 
 class Control {
   uuid: string;

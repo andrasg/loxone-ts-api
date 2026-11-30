@@ -1,13 +1,15 @@
-import path from "node:path";
-import { LogLevel } from "node-ansi-logger";
-import type { LoxoneMfaCodeProvider } from "./LoxoneMfaCodeProvider.js";
+import path from 'node:path';
+
+import { LogLevel } from 'node-ansi-logger';
+
+import type { LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 
 /**
  * Type of token to request from the Miniserver.
  * - "web": short lived token (permission 2), intended for web interfaces
  * - "app": long lived token (permission 4), intended for apps
  */
-type LoxoneTokenType = "web" | "app";
+type LoxoneTokenType = 'web' | 'app';
 
 /**
  * Options for configuring the LoxoneClient
@@ -46,14 +48,13 @@ class LoxoneClientOptions {
     this.messageLogEnabled = options.messageLogEnabled ?? true;
     this.logAllEvents = options.logAllEvents ?? false;
     this.maintainLatestEvents = options.maintainLatestEvents ?? true;
-    this.clientUuid = options.clientUuid ?? "11fecda8-c89a-48fb-8209-45ed851e81c7";
-    this.tokenType = options.tokenType ?? "web";
-    if (this.tokenType !== "web" && this.tokenType !== "app") {
+    this.clientUuid = options.clientUuid ?? '11fecda8-c89a-48fb-8209-45ed851e81c7';
+    this.tokenType = options.tokenType ?? 'web';
+    if (this.tokenType !== 'web' && this.tokenType !== 'app') {
       throw new Error(`Invalid tokenType '${String(this.tokenType)}', expected 'web' or 'app'`);
     }
     this.tokenPersistenceEnabled = options.tokenPersistenceEnabled ?? false;
-    this.tokenPersistencePath =
-      options.tokenPersistencePath ?? path.join(process.cwd(), ".loxone-ts-api");
+    this.tokenPersistencePath = options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api');
     this.mfaCodeProvider = options.mfaCodeProvider;
   }
 }

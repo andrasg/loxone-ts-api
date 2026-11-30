@@ -35,7 +35,7 @@ It will also start enriching the received events with the associates `State` obj
 ### Finding controls and states
 
 ```ts
-const { controls, states } = await new LoxoneClient(ip, user, pass).find("controlname");
+const { controls, states } = await new LoxoneClient(ip, user, pass).find('controlname');
 ```
 
 Prints a table of matching controls and states with their UUIDs, category, room, control
@@ -72,8 +72,8 @@ When persistence is enabled:
 - `disconnect()` does not invalidate the token, unless `disconnect(false)` is called explicitly, which kills the token and removes it from the store
 
 ```ts
-const client = new LoxoneClient("192.168.1.253:80", "user", "pass", {
-  tokenType: "app",
+const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
+  tokenType: 'app',
   tokenPersistenceEnabled: true,
 });
 ```
@@ -95,7 +95,7 @@ Password changes are not supported by the client. Login codes are supported with
 Only `failed` errors are retried by auto-reconnect. For all other kinds auto-reconnect is paused until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
 
 ```ts
-client.on("authentication_failed", (error) => {
+client.on('authentication_failed', (error) => {
   log.error(`${error.kind}: ${error.message}`);
 });
 ```
@@ -109,12 +109,12 @@ The provider receives the masked email address (`to`), the code `length`, `attem
 `fileMfaCodeProvider(path)` waits for the code to be written to a file, useful for headless setups like Docker. It removes any existing file before waiting, so a stale code is never used, and removes the file once read:
 
 ```ts
-import LoxoneClient, { fileMfaCodeProvider } from "loxone-ts-api";
+import LoxoneClient, { fileMfaCodeProvider } from 'loxone-ts-api';
 
-const client = new LoxoneClient("192.168.1.253:80", "user", "pass", {
-  tokenType: "app",
+const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
+  tokenType: 'app',
   tokenPersistenceEnabled: true,
-  mfaCodeProvider: fileMfaCodeProvider("/data/mfa-code"),
+  mfaCodeProvider: fileMfaCodeProvider('/data/mfa-code'),
 });
 ```
 
@@ -125,7 +125,7 @@ docker exec my-container sh -c 'echo 123456 > /data/mfa-code'
 A custom provider, e.g. prompting on the console:
 
 ```ts
-import { createInterface } from "node:readline/promises";
+import { createInterface } from 'node:readline/promises';
 
 const mfaCodeProvider = async ({ to, signal }) => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -142,25 +142,26 @@ Enable token persistence along with it, so a code is only needed when no valid t
 ## Usage examples
 
 ```ts
-import { AnsiLogger, LogLevel, TimestampFormat } from "node-ansi-logger";
-import LoxoneClient from "./LoxoneClient.js";
+import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
 
-let log = new AnsiLogger({ logName: "workbench", logTimestampFormat: TimestampFormat.TIME_MILLIS });
+import LoxoneClient from './LoxoneClient.js';
+
+let log = new AnsiLogger({ logName: 'workbench', logTimestampFormat: TimestampFormat.TIME_MILLIS });
 
 // instantiate the client
-let client = new LoxoneClient("192.168.1.253:80", "user", "pass");
+let client = new LoxoneClient('192.168.1.253:80', 'user', 'pass');
 
 // alternatively use MAC address to use Loxone Remote Connect
-let client = new LoxoneClient("AA:BB:CC:DD:EE:FF", "user", "pass");
+let client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass');
 
 // sets log level to debug for more verbose logging
 client.setLogLevel(LogLevel.DEBUG);
 
 // subscribe to basic events
-client.on("disconnected", () => {
-  log.warn("Loxone client disconnected");
+client.on('disconnected', () => {
+  log.warn('Loxone client disconnected');
 });
-client.on("error", (error) => {
+client.on('error', (error) => {
   log.error(`Loxone client error: ${error.message}`, error);
 });
 
@@ -177,10 +178,10 @@ await client.disconnect(true);
 await client.connect(token);
 
 // sets a switch to on
-await client.control("90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9", "on");
+await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
 
 // subscribe to Loxone value updates
-client.on("event_value", (event) => {
+client.on('event_value', (event) => {
   log.info(`Received value event: ${event.uuid.stringValue}`);
   log.info(`  Room: ${event.state?.parentControl?.room?.name}`);
   log.info(`  Control: ${event.state?.parentControl?.name}`);
@@ -392,10 +393,10 @@ only logged errors and resolved. Callers must now handle their rejected promises
 The successful return type remains `Promise<TextMessage>`.
 
 ```ts
-import LoxoneClient, { LoxoneControlError } from "loxone-ts-api";
+import LoxoneClient, { LoxoneControlError } from 'loxone-ts-api';
 
 try {
-  await client.control("90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9", "on");
+  await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
 } catch (error) {
   if (error instanceof LoxoneControlError) {
     console.error(error.message, error.response.code, error.response.value);
@@ -432,8 +433,8 @@ retry. Calls made while the client is connecting/reconnecting reject if they nee
 a connection. Connection, download and parsing failures are logged and reject the promise.
 
 ```ts
-await new LoxoneClient(ip, user, pass).find("*"); // Print all controls and states.
-const { states } = await client.find("kitchen"); // Reuse an existing client.
+await new LoxoneClient(ip, user, pass).find('*'); // Print all controls and states.
+const { states } = await client.find('kitchen'); // Reuse an existing client.
 ```
 
 ### `LoxoneClient.setLogLevel()`

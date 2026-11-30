@@ -1,12 +1,13 @@
-import type Auth from "./Auth.js";
-import { hash, hmacHash } from "../Utils/Hasher.js";
-import type WebSocketConnection from "../Services/WebSocketConnection.js";
-import type TextMessage from "../WebSocketMessages/TextMessage.js";
-import type { AnsiLogger } from "node-ansi-logger";
-import type { LoxoneClientOptions } from "../LoxoneClientOptions.js";
-import type TokenStore from "./TokenStore.js";
-import { describeError } from "../Utils/ErrorFormatter.js";
-import { LoxoneAuthError } from "../LoxoneAuthError.js";
+import type { AnsiLogger } from 'node-ansi-logger';
+
+import { LoxoneAuthError } from '../LoxoneAuthError.js';
+import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type WebSocketConnection from '../Services/WebSocketConnection.js';
+import { describeError } from '../Utils/ErrorFormatter.js';
+import { hash, hmacHash } from '../Utils/Hasher.js';
+import type TextMessage from '../WebSocketMessages/TextMessage.js';
+import type Auth from './Auth.js';
+import type TokenStore from './TokenStore.js';
 
 // token permissions as documented in "Communicating with the Miniserver" - List of permission bit-flags
 const TOKEN_PERMISSIONS = { web: 2, app: 4 } as const;
@@ -34,15 +35,7 @@ class TokenHandler {
   private options: LoxoneClientOptions;
   private tokenStore: TokenStore | undefined;
 
-  constructor(
-    auth: Auth,
-    log: AnsiLogger,
-    connection: WebSocketConnection,
-    username: string,
-    password: string,
-    options: LoxoneClientOptions,
-    tokenStore?: TokenStore,
-  ) {
+  constructor(auth: Auth, log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.auth = auth;
     this.connection = connection;
@@ -54,15 +47,13 @@ class TokenHandler {
 
   async refreshToken(): Promise<void> {
     if (!this.token || !this.validUntilDateUTC) {
-      throw new Error("No token to refresh");
+      throw new Error('No token to refresh');
     }
 
     const msUntilExpiry = this.validUntilDateUTC.getTime() - Date.now();
 
     if (msUntilExpiry < 0) {
-      this.log.warn(
-        "Token cannot be refreshed any more as it expired. Trying to acquire a new one",
-      );
+      this.log.warn('Token cannot be refreshed any more as it expired. Trying to acquire a new one');
       await this.acquireToken();
       return;
     }
@@ -70,19 +61,18 @@ class TokenHandler {
     // 1. Acquire new “key”, “salt” & “hashAlg” at once using “jdev/sys/getkey2/{user}”
     await this.auth.getUserKey();
 
-    if (!this.auth.userKey) throw new Error("User key is missing");
+    if (!this.auth.userKey) throw new Error('User key is missing');
 
     // 2. hash token
     const tokenHash = hmacHash(this.token, this.auth.userKey);
 
     // 3. Request a JSON Web Token “jdev/sys/refreshjwt/{tokenHash}/{this.username}”
     const refreshTokenCommand = `jdev/sys/refreshjwt/${tokenHash}/${this.username}`;
-    const refreshTokenResponse =
-      await this.connection.sendEncryptedTextCommand(refreshTokenCommand);
+    const refreshTokenResponse = await this.connection.sendEncryptedTextCommand(refreshTokenCommand);
 
     // 4. Store response
     if (refreshTokenResponse.code !== 200) {
-      throw LoxoneAuthError.fromResponse("Refreshing token", refreshTokenResponse, "token");
+      throw LoxoneAuthError.fromResponse('Refreshing token', refreshTokenResponse, 'token');
     }
     this.token = refreshTokenResponse.value.token;
     this.processTokenResponse(refreshTokenResponse);
@@ -97,7 +87,7 @@ class TokenHandler {
   async acquireToken(otpCode?: string): Promise<void> {
     // 1. Acquire the “key”, “salt” & “hashAlg” at once using “jdev/sys/getkey2/{user}”
     await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error("User key is missing");
+    if (!this.auth.userKey) throw new Error('User key is missing');
 
     // 2. Hash the password including the user specific salt
     const pwdHashPayload = `${this.password}:${this.auth.userSalt}`;
@@ -112,13 +102,13 @@ class TokenHandler {
     const uuid = this.options.clientUuid;
     const info = `loxone-ts-api-${this.username}`;
     // the login code is always hashed with SHA256, also if the password hash uses SHA1
-    const otp = otpCode ? `?otp=${hmacHash(otpCode, this.auth.userKey, "sha256")}` : "";
+    const otp = otpCode ? `?otp=${hmacHash(otpCode, this.auth.userKey, 'sha256')}` : '';
     const jwtUrl = `jdev/sys/getjwt/${userHash}/${this.username}/${permission}/${uuid}/${info}${otp}`;
     const jwtResponse = await this.connection.sendEncryptedTextCommand(jwtUrl, GETJWT_TIMEOUT_MS);
 
     // 5. Store the response, it contains info on the lifespan, the permissions granted with that token and the JSON Web Token itself.
     if (jwtResponse.code !== 200) {
-      throw LoxoneAuthError.fromResponse("Acquiring token", jwtResponse, "password");
+      throw LoxoneAuthError.fromResponse('Acquiring token', jwtResponse, 'password');
     }
     if (!jwtResponse.value) {
       throw new Error(`jwtResponse.value is undefined`);
@@ -136,7 +126,7 @@ class TokenHandler {
     if (!tokenTocheck) return;
 
     await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error("User key is missing");
+    if (!this.auth.userKey) throw new Error('User key is missing');
     const tokenHash = hmacHash(tokenTocheck, this.auth.userKey);
 
     const checkTokenCommand = `jdev/sys/checktoken/${tokenHash}/${this.username}`;
@@ -152,18 +142,13 @@ class TokenHandler {
     if (!token) return;
 
     await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error("User key is missing");
+    if (!this.auth.userKey) throw new Error('User key is missing');
     const tokenHash = hmacHash(token, this.auth.userKey);
 
     const authWithTokenCommand = `authwithtoken/${tokenHash}/${this.username}`;
-    const authWithTokenResponse =
-      await this.connection.sendEncryptedTextCommand(authWithTokenCommand);
+    const authWithTokenResponse = await this.connection.sendEncryptedTextCommand(authWithTokenCommand);
     if (authWithTokenResponse.code !== 200) {
-      throw LoxoneAuthError.fromResponse(
-        "Authenticating with token",
-        authWithTokenResponse,
-        "token",
-      );
+      throw LoxoneAuthError.fromResponse('Authenticating with token', authWithTokenResponse, 'token');
     }
     this.log.info(`Authenticated with existing token`);
 
@@ -184,7 +169,7 @@ class TokenHandler {
     if (!persisted) return false;
 
     if (this.toDateUTC(persisted.validUntil).getTime() <= Date.now()) {
-      this.log.info("Persisted token expired, acquiring a new one");
+      this.log.info('Persisted token expired, acquiring a new one');
       await this.tokenStore.remove();
       return false;
     }
@@ -195,10 +180,8 @@ class TokenHandler {
     } catch (error: unknown) {
       await this.tokenStore.remove();
       // acquiring a new token with the password would fail the same way
-      if (error instanceof LoxoneAuthError && error.kind === "passwordChangeRequired") throw error;
-      this.log.warn(
-        `Could not authenticate with persisted token, acquiring a new one: ${describeError(error)}`,
-      );
+      if (error instanceof LoxoneAuthError && error.kind === 'passwordChangeRequired') throw error;
+      this.log.warn(`Could not authenticate with persisted token, acquiring a new one: ${describeError(error)}`);
       return false;
     }
   }
@@ -206,7 +189,7 @@ class TokenHandler {
   async killToken(): Promise<void> {
     if (this.token) {
       await this.auth.getUserKey();
-      if (!this.auth.userKey) throw new Error("User key is missing");
+      if (!this.auth.userKey) throw new Error('User key is missing');
 
       const tokenHash = hmacHash(this.token, this.auth.userKey);
       const killTokenCommand = `jdev/sys/killtoken/${tokenHash}/${this.username}`;
@@ -224,7 +207,7 @@ class TokenHandler {
 
   private processTokenResponse(tokenResponse: TextMessage): void {
     this.validUntil = tokenResponse.value.validUntil;
-    if (!this.validUntil) throw new Error("Token validUntil is missing");
+    if (!this.validUntil) throw new Error('Token validUntil is missing');
     this.validUntilDateUTC = this.toDateUTC(this.validUntil);
 
     this.log.info(`Token valid until: ${this.validUntilDateUTC.toLocaleString()}`);
@@ -260,7 +243,7 @@ class TokenHandler {
   private scheduleRefresh(): void {
     this.clearScheduledRefresh();
 
-    if (!this.token || !this.validUntilDateUTC) throw new Error("No token to schedule refresh for");
+    if (!this.token || !this.validUntilDateUTC) throw new Error('No token to schedule refresh for');
 
     const msUntilExpiry = this.validUntilDateUTC.getTime() - Date.now();
     const msUntilRefresh = msUntilExpiry - this.refreshBufferMs;
@@ -285,10 +268,10 @@ class TokenHandler {
     try {
       this.log.info(`Reached scheduled token refresh time`);
       if (msUntilExpiry < 0) {
-        this.log.info("Token already expired, acquiring a new one");
+        this.log.info('Token already expired, acquiring a new one');
         await this.acquireToken();
       } else {
-        this.log.info("Attempting refresh of existing token");
+        this.log.info('Attempting refresh of existing token');
         await this.refreshToken();
       }
     } catch (err) {
@@ -300,12 +283,9 @@ class TokenHandler {
       this.refreshRetries = (this.refreshRetries || 0) + 1;
       this.log.error(`Token refresh failed (attempt ${this.refreshRetries}):`, err);
       if (this.refreshRetries <= this.refreshMaxRetries) {
-        this.refreshTimer = setTimeout(
-          () => this.scheduleRefresh(),
-          this.refreshRetryMs * this.refreshRetries,
-        );
+        this.refreshTimer = setTimeout(() => this.scheduleRefresh(), this.refreshRetryMs * this.refreshRetries);
       } else {
-        this.log.error("Max token refresh retries reached, giving up");
+        this.log.error('Max token refresh retries reached, giving up');
       }
     }
   }

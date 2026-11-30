@@ -1,8 +1,10 @@
-import { mkdir } from "node:fs/promises";
-import { NodeStorageManager, type NodeStorage } from "node-persist-manager";
-import type { AnsiLogger } from "node-ansi-logger";
-import type { LoxoneTokenType } from "../LoxoneClientOptions.js";
-import { describeError } from "../Utils/ErrorFormatter.js";
+import { mkdir } from 'node:fs/promises';
+
+import type { AnsiLogger } from 'node-ansi-logger';
+import { NodeStorageManager, type NodeStorage } from 'node-persist-manager';
+
+import type { LoxoneTokenType } from '../LoxoneClientOptions.js';
+import { describeError } from '../Utils/ErrorFormatter.js';
 
 interface PersistedToken {
   token: string;
@@ -32,7 +34,7 @@ class TokenStore {
     try {
       const storage = await this.getStorage();
       const value = await storage.get<PersistedToken | undefined>(this.key);
-      if (typeof value?.token !== "string" || typeof value.validUntil !== "string") {
+      if (typeof value?.token !== 'string' || typeof value.validUntil !== 'string') {
         return undefined;
       }
       return value;
@@ -66,7 +68,7 @@ class TokenStore {
       const storage = (async (): Promise<NodeStorage> => {
         // tokens are credentials, keep the folder private to the current user
         await mkdir(this.path, { recursive: true, mode: 0o700 });
-        return new NodeStorageManager({ dir: this.path }).createStorage("tokens");
+        return new NodeStorageManager({ dir: this.path }).createStorage('tokens');
       })();
       // allow a retry on the next call if initialization failed
       storage.catch(() => {

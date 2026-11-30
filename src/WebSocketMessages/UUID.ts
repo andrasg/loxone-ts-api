@@ -19,14 +19,7 @@ class UUID {
 
     this.data_length = 16;
 
-    this.stringValue =
-      this.data1.toString("hex") +
-      "-" +
-      this.data2.toString("hex") +
-      "-" +
-      this.data3.toString("hex") +
-      "-" +
-      this.data4.toString("hex");
+    this.stringValue = this.data1.toString('hex') + '-' + this.data2.toString('hex') + '-' + this.data3.toString('hex') + '-' + this.data4.toString('hex');
   }
 
   toString(): string {
@@ -49,29 +42,24 @@ class UUID {
   }
 
   static fromString(uuidString: string): UUID {
-    let parts = uuidString.split("-");
+    let parts = uuidString.split('-');
     if (parts.length === 5) {
       parts[3] = parts[3] + parts[4];
       parts = parts.splice(4, 1);
     } else if (parts.length !== 4) {
-      throw new Error("Invalid UUID string");
+      throw new Error('Invalid UUID string');
     }
-    if (
-      parts[0].length !== 8 ||
-      parts[1].length !== 4 ||
-      parts[2].length !== 4 ||
-      parts[3].length !== 16
-    ) {
-      throw new Error("Invalid UUID string");
+    if (parts[0].length !== 8 || parts[1].length !== 4 || parts[2].length !== 4 || parts[3].length !== 16) {
+      throw new Error('Invalid UUID string');
     }
 
-    const data1 = Buffer.from(parts[0], "hex");
+    const data1 = Buffer.from(parts[0], 'hex');
     UUID._swap_32(data1);
-    const data2 = Buffer.from(parts[1], "hex");
+    const data2 = Buffer.from(parts[1], 'hex');
     UUID._swap_16(data2);
-    const data3 = Buffer.from(parts[2], "hex");
+    const data3 = Buffer.from(parts[2], 'hex');
     UUID._swap_16(data3);
-    const data4 = Buffer.from(parts[3], "hex");
+    const data4 = Buffer.from(parts[3], 'hex');
 
     const buffer = Buffer.concat([data1, data2, data3, data4]);
     return new UUID(buffer, 0);
