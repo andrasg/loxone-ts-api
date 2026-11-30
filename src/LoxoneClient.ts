@@ -14,13 +14,14 @@ import { isValidCode } from './LoxoneMfaCodeProvider.js';
 import { resolveBaseUrl } from './Network/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
+import { fetchMiniserverInfo, type MiniserverInfo } from './Services/MiniserverInfo.js';
+import Session, { type SessionFactory } from './Services/Session.js';
 import TokenStore from './Services/TokenStore.js';
 import WebSocketConnection from './Services/WebSocketConnection.js';
 import type Control from './Structure/Control.js';
 import LoxoneStructure, { type LoxoneFindResult } from './Structure/LoxoneStructure.js';
 import type Room from './Structure/Room.js';
 import type State from './Structure/State.js';
-import { cloudDnsFetch } from './Utils/CloudDnsLookup.js';
 import { describeError } from './Utils/ErrorFormatter.js';
 import { buildLocalUrl, isLocalUrl } from './Utils/LocalAddress.js';
 import type FileMessage from './WebSocketMessages/FileMessage.js';
@@ -58,19 +59,16 @@ function numberOf(value: unknown): number | undefined {
 }
 
 class LoxoneClient extends EventEmitter {
-  private webSocketConnection: WebSocketConnection;
-  auth: Auth;
-  // creates the Auth of a connection, e.g. for the local connection replacing the remote one
-  private readonly createAuth: (connection: WebSocketConnection) => Auth;
+  private session: Session;
+  // creates a session, e.g. for the local connection replacing the remote one
+  private readonly createSession: SessionFactory;
   private readonly address: string;
   private readonly username: string;
   private baseUrl: URL | undefined;
   private readonly COMMAND_TIMEOUT = 15000;
   private readonly log: AnsiLogger;
-  private isGen2 = false;
-  // "local" and "snr" reported by jdev/cfg/apiKey
-  private isLocal: boolean | undefined;
-  private serialNr: string | undefined;
+  // reported by the Miniserver when connecting
+  private miniserver: MiniserverInfo | undefined;
   private wiredConnection: WebSocketConnection | undefined;
   private _state: LoxoneClientState = LoxoneClientState.disconnected;
   private readonly structure = new LoxoneStructure();
@@ -90,6 +88,20 @@ class LoxoneClient extends EventEmitter {
    */
   public get state(): LoxoneClientState {
     return this._state;
+  }
+  /**
+   * The authentication of the current connection, e.g. auth.tokenHandler.token is the token in use
+   * @returns {Auth} the authentication of the current connection
+   */
+  public get auth(): Auth {
+    return this.session.auth;
+  }
+  private get webSocketConnection(): WebSocketConnection {
+    return this.session.connection;
+  }
+  // Gen.2 Miniservers support https, commands do not need to be encrypted
+  private get isGen2(): boolean {
+    return this.miniserver?.isGen2 ?? false;
   }
   /**
    * A mapping of control UUIDs to Controls, filled by parseStructureFile()
@@ -135,10 +147,12 @@ class LoxoneClient extends EventEmitter {
     if (clientOptions.logger && clientOptions.logLevel !== undefined) this.log.logLevel = clientOptions.logLevel;
     this.address = address;
     this.username = username;
-    this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
-    this.createAuth = (connection): Auth => new Auth(this.log, connection, username, password, options, tokenStore);
-    this.auth = this.createAuth(this.webSocketConnection);
+    this.createSession = (): Session => {
+      const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);
+      return new Session(connection, new Auth(this.log, connection, username, password, options, tokenStore));
+    };
+    this.session = this.createSession();
     this.autoReconnect = new AutoReconnect(async (token) => this.connect(token), this.log, options.autoReconnectEnabled);
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
@@ -176,7 +190,7 @@ class LoxoneClient extends EventEmitter {
       // 5. perform auth, repeated on a new connection with a login code if Multi-Factor Authentication requires it
       let loginCode: LoginCode | undefined;
       for (;;) {
-        await this.webSocketConnection.connect(this.baseUrl);
+        await this.session.connect(this.baseUrl);
         // the connection sending the login code keeps the waitingForMfaCode state
         if (loginCode === undefined) {
           this.log.info('Connected');
@@ -186,7 +200,7 @@ class LoxoneClient extends EventEmitter {
           this.log.info('Connected to send the login code');
         }
         try {
-          await this.auth.authenticate(this.baseUrl, existingToken, loginCode?.otpCode);
+          await this.session.authenticate(existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
           loginCode = await this.requestLoginCode(error, loginCode);
@@ -198,7 +212,7 @@ class LoxoneClient extends EventEmitter {
 
       // 6. enable keep-alive
       if (this.options.keepAliveEnabled) {
-        this.webSocketConnection?.enableKeepAlive();
+        this.webSocketConnection.enableKeepAlive();
       }
 
       // 7. switch to the local address when connected remotely
@@ -383,7 +397,7 @@ class LoxoneClient extends EventEmitter {
       this.log.error(`Error while disconnecting: ${describeError(error)}`, error);
     } finally {
       // disconnect websocket
-      this.webSocketConnection?.cleanupAfterDisconnectOrError('Disconnect initiated');
+      this.webSocketConnection.cleanupAfterDisconnectOrError('Disconnect initiated');
       this.setState(LoxoneClientState.disconnected);
     }
   }
@@ -425,7 +439,7 @@ class LoxoneClient extends EventEmitter {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       const encrypted = !this.isGen2;
-      return await this.webSocketConnection?.sendCommand(command, encrypted, timeoutOverride);
+      return await this.webSocketConnection.sendCommand(command, encrypted, timeoutOverride);
     } catch (error: unknown) {
       this.log.error(`${command} - Could not send text command: ${describeError(error)}`, error);
       throw new Error(`${command} - Could not send text command: ${describeError(error)}`, {
@@ -443,7 +457,7 @@ class LoxoneClient extends EventEmitter {
   async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
     try {
       this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
-      return await this.webSocketConnection?.sendUnencryptedFileCommand(filename, timeoutOverride);
+      return await this.webSocketConnection.sendUnencryptedFileCommand(filename, timeoutOverride);
     } catch (error: unknown) {
       this.log.error(`${filename} - Could not send file command: ${describeError(error)}`, error);
       throw new Error(`${filename} - Could not send file command: ${describeError(error)}`, {
@@ -586,8 +600,19 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<boolean>} true if the connection is remote
    */
   private async isRemoteConnection(): Promise<boolean> {
-    if (this.isLocal === true) return false;
+    if (this.miniserver?.isLocal === true) return false;
     return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl, this.options.networkAdapter));
+  }
+
+  /**
+   * Gets the local address from the structure file's msInfo.localUrl
+   * @returns {Promise<URL | undefined>} the local base URL, undefined if the Miniserver has none
+   */
+  private async discoverLocalUrl(): Promise<URL | undefined> {
+    await this.getStructureFile();
+    const msInfo = this.structureFile.msInfo;
+    if (typeof msInfo?.localUrl !== 'string' || !msInfo.localUrl) return undefined;
+    return buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.miniserver?.serialNr);
   }
 
   /**
@@ -596,7 +621,7 @@ class LoxoneClient extends EventEmitter {
    */
   private async trySwitchToLocal(): Promise<void> {
     const remoteUrl = this.baseUrl;
-    const token = this.auth.tokenHandler.token;
+    const token = this.session.token;
     if (!remoteUrl || !token) return;
 
     if (!(await this.isRemoteConnection())) {
@@ -604,14 +629,9 @@ class LoxoneClient extends EventEmitter {
       return;
     }
 
-    // Build the local URL candidate from the structure file's msInfo.localUrl
     let localUrl: URL | undefined;
     try {
-      await this.getStructureFile();
-      const msInfo = this.structureFile.msInfo;
-      if (typeof msInfo?.localUrl === 'string' && msInfo.localUrl) {
-        localUrl = buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.serialNr);
-      }
+      localUrl = await this.discoverLocalUrl();
     } catch (error: unknown) {
       this.log.warn(`Could not get the local address, staying on ${remoteUrl.origin}: ${describeError(error)}`);
       return;
@@ -622,37 +642,29 @@ class LoxoneClient extends EventEmitter {
     }
 
     this.log.info(`Discovered local address ${localUrl.origin}`);
-
     this.log.info('  Trying to connect locally...');
 
-    // Try connecting to the local address
-    const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled, this.options.networkAdapter);
-    const auth = this.createAuth(connection);
+    const local = this.createSession();
     try {
-      await connection.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
-      await auth.authenticate(localUrl, token);
+      await local.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
+      await local.authenticate(token);
     } catch (error: unknown) {
-      auth.tokenHandler.clearScheduledRefresh();
-      connection.close('Local connection failed');
+      local.dispose('Local connection failed');
       this.log.warn(`Local connection to ${localUrl.origin} not successful, staying on ${remoteUrl.origin}: ${describeError(error)}`);
       return;
     }
     // disconnected meanwhile, e.g. by disconnect() or the remote connection dropping
     if (this._state !== LoxoneClientState.authenticated) {
-      auth.tokenHandler.clearScheduledRefresh();
-      connection.close('Disconnected while connecting locally');
+      local.dispose('Disconnected while connecting locally');
       return;
     }
 
-    // Replace websocket connection with the local connection
-    this.auth.tokenHandler.clearScheduledRefresh();
-    this.webSocketConnection.removeAllListeners();
-    this.webSocketConnection.close('Switched to local connection');
-    this.webSocketConnection = connection;
-    this.auth = auth;
+    // the remote connection is closed without triggering a reconnect, events now come from the local one
+    this.session.dispose('Switched to local connection');
+    this.session = local;
     this.baseUrl = localUrl;
     this.wireUpEvents();
-    if (this.options.keepAliveEnabled) connection.enableKeepAlive();
+    if (this.options.keepAliveEnabled) local.connection.enableKeepAlive();
     this.log.info(`Switched to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
   }
 
@@ -714,35 +726,8 @@ class LoxoneClient extends EventEmitter {
   }
 
   private async checkVersion(): Promise<void> {
-    const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', this.baseUrl), this.options.networkAdapter, this.log);
-    if (response.status === 503) {
-      throw new Error('Miniserver is rebooting');
-    }
-    if (!response.ok) {
-      this.log.error(`Failed to check version: ${response.status}`, response);
-      throw new Error(`Failed to check version: ${response.status}`);
-    }
-    // oxlint-disable-next-line typescript/no-explicit-any
-    const data: any = await response.json();
-
-    if (data.LL?.Code !== '200') {
-      this.log.error(`Invalid reponse code: ${data.LL?.Code}`, data.LL);
-      throw new Error(`Invalid reponse code: ${data.LL?.Code}`);
-    }
-
-    const jsonString = data.LL.value.replace(/'/g, '"');
-    const dataJson = JSON.parse(jsonString);
-    const version = String(dataJson.version);
-    const [major = Number.NaN, minor = Number.NaN] = version.split('.').map(Number);
-    if (!(major > 11 || (major === 11 && minor >= 2))) {
-      throw new UnsupportedFirmwareError(`Unsupported Loxone firmware version ${version}, needs to be at least 11.2`);
-    }
-
-    if (dataJson.httpsStatus) {
-      this.isGen2 = true;
-    }
-    this.isLocal = typeof dataJson.local === 'boolean' ? dataJson.local : undefined;
-    this.serialNr = typeof dataJson.snr === 'string' ? dataJson.snr : undefined;
+    if (!this.baseUrl) throw new Error('Base URL is not set, cannot check version');
+    this.miniserver = await fetchMiniserverInfo(this.baseUrl, this.options.networkAdapter, this.log);
   }
 
   private ensureReadyState(errorReason: string): void {

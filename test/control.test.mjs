@@ -19,7 +19,7 @@ function createClient(ready = true, isGen2 = false) {
   });
   // Set connection state without opening a network connection in these unit tests.
   Reflect.set(client, '_state', ready ? LoxoneClientState.ready : LoxoneClientState.disconnected);
-  Reflect.set(client, 'isGen2', isGen2);
+  Reflect.set(client, 'miniserver', { isGen2 });
   return client;
 }
 
