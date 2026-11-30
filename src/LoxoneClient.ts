@@ -149,6 +149,9 @@ class LoxoneClient extends EventEmitter {
    * Initiates connection and triggers authentication
    * @param {string} existingToken (optional) previously issued token to authenticate with. When omitted and token
    * persistence is enabled, the persisted token is used if still valid, otherwise a new token is acquired.
+   * Other failures are logged and retried in the background when auto-reconnect is enabled, see the state.
+   * @throws {LoxoneAuthError} If the Miniserver rejects authentication and retrying would fail, e.g. wrong credentials
+   * @throws {UnsupportedFirmwareError} If the Miniserver firmware is older than 11.2
    */
   async connect(existingToken?: string): Promise<void> {
     if (!this.stateMachine.is(LoxoneClientState.disconnected, LoxoneClientState.error)) {
@@ -236,14 +239,14 @@ class LoxoneClient extends EventEmitter {
       if (error instanceof UnsupportedFirmwareError) {
         this.log.error('Not reconnecting automatically, as the firmware needs to be updated');
         this.autoReconnect.suspend();
-        return;
+        throw error;
       }
       if (error instanceof LoxoneAuthError) {
         this.emit('authenticationFailed', error);
         if (!error.retryable) {
           this.log.error('Not reconnecting automatically, as retrying authentication would fail');
           this.autoReconnect.suspend();
-          return;
+          throw error;
         }
       }
       await this.autoReconnect.startAutoReconnect(existingToken);

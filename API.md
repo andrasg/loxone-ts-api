@@ -108,6 +108,15 @@ async connect(existingToken: string = "")
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | existingToken | if supplied, uses the supplied token instead of acquiring a new one. If omitted and token persistence is enabled, the persisted token is used when valid |
 
+### Errors
+
+Rejects, after setting the state to `error`, when retrying can't succeed, auto-reconnect is paused then:
+
+- `LoxoneAuthError` when the Miniserver rejects authentication with a kind other than `failed`, e.g. wrong credentials, also emitted via `authenticationFailed`
+- `UnsupportedFirmwareError` when the firmware is older than 11.2
+
+Other failures, e.g. an unreachable Miniserver, set the state to `error` and resolve. They are retried in the background when auto-reconnect is enabled, follow `stateChanged` or the `ready` event.
+
 ## `LoxoneClient.disconnect()`
 
 Disconnects the connection and cleans up internal states.

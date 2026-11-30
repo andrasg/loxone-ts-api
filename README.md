@@ -63,7 +63,7 @@ Await command calls inside `try`/`catch` or handle their promise rejections. In 
 
 ## Requirements
 
-Requires a Loxone Miniserver with firmware version 11.2 or higher. `connect()` refuses older firmware, setting the state to `error`.
+Requires a Loxone Miniserver with firmware version 11.2 or higher. `connect()` refuses older firmware, setting the state to `error` and rejecting with `UnsupportedFirmwareError`.
 
 ## Authentication
 
@@ -92,7 +92,7 @@ const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
 
 ### Authentication errors
 
-When the Miniserver rejects authentication, `connect()` sets the state to `error` and emits an `authenticationFailed` event with a `LoxoneAuthError`. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
+When the Miniserver rejects authentication, `connect()` sets the state to `error` and emits an `authenticationFailed` event with a `LoxoneAuthError`. It also rejects with the error unless its kind is `failed`, which is retried. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
 
 | kind                     | cause                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
@@ -235,6 +235,7 @@ This will yield a log output similar to:
 - `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.
 - `LoxoneClientState` is a const object and a string union type instead of an enum. `LoxoneClientState.ready` still works, and states can be compared to strings, e.g. `client.state === 'ready'`.
 - Events are immutable, their fields are `readonly`. Their `state` is resolved when they are received, `isEnriched` is removed, check `event.state` instead. `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`.
+- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for authentication errors other than `failed`, and with `UnsupportedFirmwareError`. Other failures still resolve and are retried in the background.
 - All errors thrown by the client extend `LoxoneError`. Public methods reject with them as is instead of wrapping them in an `Error`. Calls in a wrong state reject with `LoxoneStateError`, unanswered commands with `LoxoneTimeoutError`.
 - `LoxoneClientOptions` is an interface, all its fields are optional. `client.options` holds the resolved options.
 - Event `toString()` no longer contains ANSI color codes, see `formatEvent`.

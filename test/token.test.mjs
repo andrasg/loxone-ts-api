@@ -9,7 +9,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient, consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError } from '../dist/index.js';
+import { LoxoneClient, consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError, UnsupportedFirmwareError } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';
@@ -253,7 +253,7 @@ void test('non-retryable authentication errors stop auto-reconnect until the nex
   client.on('authenticationFailed', (error) => failures.push(error));
   const autoReconnect = Reflect.get(client, 'autoReconnect');
 
-  await client.connect();
+  await assert.rejects(client.connect(), (error) => error === authError);
   assert.equal(client.state, LoxoneClientState.error);
   assert.deepEqual(failures, [authError]);
   // the Miniserver closes the websocket after a failed login
@@ -285,7 +285,7 @@ void test('connect stops on unsupported firmware versions without reconnecting',
       continue;
     }
     const start = t.mock.method(Reflect.get(client, 'autoReconnect'), 'startAutoReconnect', async () => Promise.resolve());
-    await client.connect();
+    await assert.rejects(client.connect(), UnsupportedFirmwareError);
     assert.equal(client.state, LoxoneClientState.error, version);
     assert.equal(connect.mock.callCount(), 0);
     assert.equal(start.mock.callCount(), 0);
@@ -397,7 +397,7 @@ void test('connect reports a mocked MFA response and does not reconnect', async 
   const failures = [];
   client.on('authenticationFailed', (error) => failures.push(error));
 
-  await client.connect();
+  await assert.rejects(client.connect(), { kind: 'mfaRequired' });
   assert.equal(client.state, LoxoneClientState.error);
   assert.equal(failures.length, 1);
   assert.equal(failures[0].kind, 'mfaRequired');
@@ -539,7 +539,7 @@ void test('connect fails without asking for a code when no attempts are left', a
   const failures = [];
   client.on('authenticationFailed', (error) => failures.push(error));
 
-  await client.connect();
+  await assert.rejects(client.connect(), { code: 463 });
   assert.equal(client.state, LoxoneClientState.error);
   assert.equal(provider.mock.callCount(), 0);
   assert.equal(failures[0].code, 463);
@@ -556,10 +556,9 @@ void test('connect fails when the login code expires or the provider returns an 
     const failures = [];
     client.on('authenticationFailed', (error) => failures.push(error));
 
-    await client.connect();
+    await assert.rejects(client.connect(), { kind: 'mfaRequired', message });
     assert.equal(client.state, LoxoneClientState.error);
     assert.equal(failures.length, 1);
-    assert.equal(failures[0].kind, 'mfaRequired');
     assert.match(failures[0].message, message);
     assert.equal(Reflect.get(client, 'autoReconnect').autoReconnectingInProgress, false);
     assert.equal(send.mock.callCount(), 1);
