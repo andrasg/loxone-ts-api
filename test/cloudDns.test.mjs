@@ -24,6 +24,15 @@ void test('cloudDnsLookup connects to the encoded address when the hostname does
   assert.ok(lookup);
   assert.deepEqual(await lookupResult(lookup, {}), { address: '192.168.1.47', family: 4 });
   assert.deepEqual(await lookupResult(lookup, { all: true }), { address: [{ address: '192.168.1.47', family: 4 }], family: undefined });
+  const ipv6Lookup = await cloudDnsLookup(new URL('https://fd00-c0ff-ee-20--8.504F94123456.dyndns.loxonecloud.com/'));
+  assert.deepEqual(await lookupResult(ipv6Lookup, {}), { address: 'fd00:c0ff:ee:20::8', family: 6 });
+});
+
+void test('cloudDnsLookup does not override public or link-local addresses', async (t) => {
+  t.mock.method(dns, 'lookup', async () => Promise.reject(Object.assign(new Error('not found'), { code: 'ENOTFOUND' })));
+  assert.equal(await cloudDnsLookup(new URL('https://2001-db8-1c16-d74a--1.504F94123456.dyndns.loxonecloud.com:37189/')), undefined);
+  assert.equal(await cloudDnsLookup(new URL('https://203-0-113-10.504F94123456.dyndns.loxonecloud.com/')), undefined);
+  assert.equal(await cloudDnsLookup(new URL('https://fe80--1.504F94123456.dyndns.loxonecloud.com/')), undefined);
 });
 
 void test('cloudDnsLookup keeps regular DNS when it is not needed', async (t) => {

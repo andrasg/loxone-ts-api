@@ -1,10 +1,18 @@
 import dns from 'node:dns/promises';
 import { get } from 'node:https';
-import { isIP, type LookupFunction } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
 
 import type { AnsiLogger } from 'node-ansi-logger';
 
 const CLOUD_DNS_SUFFIX = '.dyndns.loxonecloud.com';
+
+// private ranges that DNS rebind protection typically drops, link-local IPv6 is left out as it needs a zone to connect
+const privateRanges = new BlockList();
+privateRanges.addSubnet('10.0.0.0', 8, 'ipv4');
+privateRanges.addSubnet('172.16.0.0', 12, 'ipv4');
+privateRanges.addSubnet('192.168.0.0', 16, 'ipv4');
+privateRanges.addSubnet('169.254.0.0', 16, 'ipv4');
+privateRanges.addSubnet('fc00::', 7, 'ipv6');
 
 /**
  * Extracts the IP address encoded in the first label of a Loxone CloudDNS hostname,
@@ -22,8 +30,8 @@ export function ipFromCloudDnsHostname(hostname: string): string | undefined {
 }
 
 /**
- * Returns a lookup override for an https CloudDNS URL whose hostname does not resolve, e.g. because DNS rebind
- * protection drops answers with private addresses. The connection then goes to the IP address encoded in the
+ * Returns a lookup override for an https CloudDNS URL of a private address whose hostname does not resolve, because
+ * DNS rebind protection drops answers with private addresses. The connection then goes to the IP address encoded in the
  * hostname, while TLS still verifies the certificate against the hostname.
  * @param {URL} url URL to connect to
  * @param {AnsiLogger} [log] logger noting when the override is used
@@ -41,6 +49,7 @@ export async function cloudDnsLookup(url: URL, log?: AnsiLogger): Promise<Lookup
     const address = ipFromCloudDnsHostname(hostname);
     if (!address) return undefined;
     const family = isIP(address);
+    if (!privateRanges.check(address, family === 6 ? 'ipv6' : 'ipv4')) return undefined;
     log?.info(`Could not resolve ${hostname} (${error instanceof Error && 'code' in error ? String(error.code) : 'error'}), connecting to ${address} directly`);
     return (_hostname, options, callback) => {
       if (options.all) callback(null, [{ address, family }]);

@@ -33,7 +33,7 @@ Key entrypoint to the module.
 
 Instantiating a `LoxoneClient` instance does not trigger any network communication.
 
-To connect locally with TLS, pass the Loxone CloudDNS hostname of the local address, e.g. `https://192-168-1-47.{snr}.dyndns.loxonecloud.com:443`. If the hostname does not resolve, e.g. because the router's DNS rebind protection drops answers with private addresses, the client connects to the IP address encoded in the hostname and still verifies the certificate against the hostname.
+To connect locally with TLS, pass the Loxone CloudDNS hostname of the local address, e.g. `https://192-168-1-47.{snr}.dyndns.loxonecloud.com:443`. If the hostname does not resolve, e.g. because the router's DNS rebind protection drops answers with private addresses, the client connects to the private IP address encoded in the hostname and still verifies the certificate against the hostname.
 
 ## `LoxoneClient.connect()`
 
