@@ -136,6 +136,15 @@ export class FakeWebSocket extends EventEmitter {
     this.emit('close', 1000, Buffer.from(''));
   }
 
+  /** Closes the websocket from the Miniserver's side, after the messages sent so far are received */
+  closeByServer() {
+    setImmediate(() => {
+      if (this.readyState === FakeWebSocket.CLOSED) return;
+      this.readyState = FakeWebSocket.CLOSED;
+      this.emit('close', 1000, Buffer.from('normally closed'));
+    });
+  }
+
   /**
    * Sends a message to the client, preceded by its binary header
    * @param {number} identifier message type, 0 text, 1 file, 6 keepalive
@@ -161,15 +170,20 @@ export class FakeMiniserver {
   sessions = [];
   /** @type {Set<string>} tokens handed out */
   tokens = new Set();
+  /** @type {Array<{ user: string, to: string, code: string }>} login codes sent by email */
+  mails = [];
+  /** @type {Map<string, { code: string, attemptsLeft: number }>} valid login code of each user */
+  loginCodes = new Map();
 
   /**
-   * @param {{ serialNr?: string, version?: string, gen2?: boolean, users?: Record<string, string>, msInfo?: object }} [options] serial number, firmware version, Gen.2 (https), usernames to passwords, and msInfo of the structure file
+   * @param {{ serialNr?: string, version?: string, gen2?: boolean, users?: Record<string, string>, mfa?: Record<string, string>, msInfo?: object }} [options] serial number, firmware version, Gen.2 (https), usernames to passwords, usernames with Multi-Factor Authentication to their masked email address, and msInfo of the structure file
    */
-  constructor({ serialNr = '504F94123456', version = '17.3.1.2', gen2 = false, users = { user: 'pass' }, msInfo = {} } = {}) {
+  constructor({ serialNr = '504F94123456', version = '17.3.1.2', gen2 = false, users = { user: 'pass' }, mfa = {}, msInfo = {} } = {}) {
     this.serialNr = serialNr;
     this.version = version;
     this.gen2 = gen2;
     this.users = users;
+    this.mfa = mfa;
     this.structureFile = { lastModified: '2026-11-30 12:00:00', msInfo: { serialNr, ...msInfo }, controls: {}, rooms: {}, cats: {} };
   }
 
@@ -232,8 +246,12 @@ export class FakeMiniserver {
       const inner = plain.replace(/^salt\/[^/]+\//, '').replace(/^nextSalt\/[^/]+\/[^/]+\//, '');
       session.commands.push(inner);
       const [code, value] = this.handleEncrypted(session, inner);
-      // answers to encrypted commands echo the decrypted command, with a lowercase code
-      return socket.receive(0, JSON.stringify({ LL: { control: inner, code: String(code), value } }));
+      // killtoken is not answered, the websocket is closed
+      if (code === undefined) return socket.closeByServer();
+      // answers to encrypted commands echo the decrypted command without its query string, with a lowercase code
+      socket.receive(0, JSON.stringify({ LL: { control: inner.split('?')[0], code: String(code), value } }));
+      // on a websocket every getjwt answer other than 200 closes the connection
+      return code !== 200 && inner.startsWith('jdev/sys/getjwt/') ? socket.closeByServer() : null;
     }
     session.commands.push(command);
     if (!session.authenticatedWith) return badRequest();
@@ -244,7 +262,12 @@ export class FakeMiniserver {
 
   handleEncrypted(session, command) {
     const [, , action, ...args] = command.split('/');
-    const tokenResponse = (token) => ({ ...(token && { token }), validUntil: Math.floor((Date.now() - epoch2009) / 1000) + 3600, tokenRights: 4, unsecurePass: false });
+    const tokenResponse = (token) => ({
+      ...(token && { token, key: randomBytes(32).toString('hex').toUpperCase() }),
+      validUntil: Math.floor((Date.now() - epoch2009) / 1000) + 3600,
+      tokenRights: 4,
+      unsecurePass: false,
+    });
     switch (command.startsWith('authwithtoken/') ? 'authwithtoken' : action) {
       // also answered for unknown users, getjwt fails for them
       case 'getkey2': {
@@ -257,6 +280,8 @@ export class FakeMiniserver {
         const [hash, user] = args;
         const pwdHash = createHash('sha256').update(`${this.users[user]}:${session.salt}`).digest('hex').toUpperCase();
         if (hash !== createHmac('sha256', session.userKey).update(`${user}:${pwdHash}`).digest('hex')) return [401, {}];
+        const mfaAnswer = this.checkLoginCode(session, user, new URLSearchParams(command.split('?')[1]).get('otp'));
+        if (mfaAnswer) return mfaAnswer;
         const token = `jwt-${this.tokens.size + 1}`;
         this.tokens.add(token);
         session.authenticatedWith = 'password';
@@ -269,10 +294,40 @@ export class FakeMiniserver {
         session.authenticatedWith = 'token';
         return [200, tokenResponse()];
       }
-      case 'killtoken':
-        return [200, {}];
+      case 'killtoken': {
+        const [hash] = args;
+        for (const token of this.tokens) if (createHmac('sha256', session.userKey).update(token).digest('hex') === hash) this.tokens.delete(token);
+        return [undefined];
+      }
       default:
         return [404, {}];
     }
+  }
+
+  /**
+   * Checks the login code of a user with Multi-Factor Authentication, like Miniservers on 17.3: a missing code sends
+   * one by email, a wrong one reduces the attempts left
+   * @param {object} session websocket session
+   * @param {string} user username
+   * @param {string | null} otpHash HMAC-SHA256 of the login code with the key of getkey2, if sent
+   * @returns {[number, object] | null} the answer, null when a token can be handed out
+   */
+  checkLoginCode(session, user, otpHash) {
+    const to = this.mfa[user];
+    if (!to) return null;
+    const loginCode = this.loginCodes.get(user);
+    if (!otpHash) {
+      if (loginCode) return [460, { otp: { mail: 'alreadySent', to, length: 6, expiresIn: 600, resendIn: 30 } }];
+      const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+      this.loginCodes.set(user, { code, attemptsLeft: 5 });
+      this.mails.push({ user, to, code });
+      return [460, { otp: { mail: 'sent', to, length: 6, expiresIn: 600, resendIn: 30 } }];
+    }
+    if (loginCode && loginCode.attemptsLeft > 0 && otpHash === createHmac('sha256', session.userKey).update(loginCode.code).digest('hex')) {
+      this.loginCodes.delete(user);
+      return null;
+    }
+    if (loginCode) loginCode.attemptsLeft = Math.max(loginCode.attemptsLeft - 1, 0);
+    return [463, { otp: { attemptsLeft: loginCode?.attemptsLeft ?? 0 } }];
   }
 }

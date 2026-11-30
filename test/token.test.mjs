@@ -15,6 +15,7 @@ import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
 import TextMessage from '../dist/WebSocketMessages/TextMessage.js';
+import { FakeMiniserver, FakeNetwork, FakeWebSocket } from './fakeMiniserver.mjs';
 import { answerLL, fakeNetwork } from './network.mjs';
 
 const epoch2009 = Date.UTC(2009, 0, 1);
@@ -480,6 +481,48 @@ void test('connect acquires the token with the login code on a new connection', 
   // a wrong code keeps the expiry of the code that was sent
   assert.equal(requests[1].attemptsLeft, 4);
   assert.equal(requests[1].expiresAt, requests[0].expiresAt);
+});
+
+void test('Multi-Factor Authentication over the network, like a recorded Gen.1 login', async (t) => {
+  const miniserver = new FakeMiniserver({ mfa: { user: 'a***@example.com' } });
+  const network = new FakeNetwork().listen('192.168.1.47:80', miniserver, { local: true });
+  const requests = [];
+  const client = new LoxoneClient('192.168.1.47', 'user', 'pass', {
+    logLevel: LogLevel.NONE,
+    keepAliveEnabled: false,
+    autoReconnectEnabled: false,
+    networkAdapter: network,
+    // a wrong code first, then the one from the email
+    mfaCodeProvider: async (request) => {
+      requests.push(request);
+      const { code } = miniserver.mails[0];
+      const wrongCode = code === '000000' ? '111111' : '000000';
+      return Promise.resolve(requests.length === 1 ? wrongCode : code);
+    },
+  });
+  t.after(async () => client.disconnect());
+
+  await client.connect();
+  assert.equal(client.state, LoxoneClientState.ready);
+  assert.equal(miniserver.mails.length, 1);
+  assert.equal(requests[0].to, 'a***@example.com');
+  assert.equal(requests[0].length, 6);
+  assert.equal(requests[1].attemptsLeft, 4);
+  // the Miniserver closes the websocket after 460 and 463, the code is sent on new connections
+  assert.equal(miniserver.sessions.length, 3);
+  assert.deepEqual(
+    miniserver.sessions.map((session) => session.socket.readyState),
+    [FakeWebSocket.CLOSED, FakeWebSocket.CLOSED, FakeWebSocket.OPEN],
+  );
+  assert.equal(miniserver.tokens.size, 1);
+
+  // killtoken is not answered, the Miniserver closes the websocket
+  const started = Date.now();
+  await client.disconnect(false);
+  assert.ok(Date.now() - started < 1000, `disconnected after ${Date.now() - started}ms`);
+  assert.equal(client.state, LoxoneClientState.disconnected);
+  assert.equal(miniserver.tokens.size, 0);
+  assert.match(miniserver.sessions[2].commands.at(-1), /^jdev\/sys\/killtoken\//);
 });
 
 void test('connect fails without asking for a code when no attempts are left', async (t) => {
