@@ -7,7 +7,7 @@ import { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
 import { LoxoneControlError } from './Errors/LoxoneControlError.js';
 import { UnsupportedFirmwareError } from './Errors/UnsupportedFirmwareError.js';
 import type LoxoneClientEvents from './LoxoneClientEvents.js';
-import { LoxoneClientOptions } from './LoxoneClientOptions.js';
+import { type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions } from './LoxoneClientOptions.js';
 import LoxoneClientState from './LoxoneClientState.js';
 import LoxoneDayTimerEvent from './LoxoneEvents/LoxoneDayTimerEvent.js';
 import LoxoneEnrichableEvent from './LoxoneEvents/LoxoneEnrichableEvent.js';
@@ -91,7 +91,7 @@ class LoxoneClient extends EventEmitter {
 
   // oxlint-disable-next-line typescript/no-explicit-any
   public structureFile: any = undefined;
-  public options: LoxoneClientOptions;
+  public readonly options: ResolvedLoxoneClientOptions;
 
   /**
    * Gets the current state of the Loxone client
@@ -119,17 +119,20 @@ class LoxoneClient extends EventEmitter {
    * A serial number is resolved via Remote Connect, everything else without a scheme defaults to "http://".
    * @param {string} username Username to be used
    * @param {string} password Password for the user
-   * @param {Partial<LoxoneClientOptions>} clientOptions (optional) client options for configuring the Loxone client
+   * @param {LoxoneClientOptions} clientOptions (optional) client options for configuring the Loxone client
    */
-  constructor(address: string, username: string, password: string, clientOptions: Partial<LoxoneClientOptions> = new LoxoneClientOptions()) {
+  constructor(address: string, username: string, password: string, clientOptions: LoxoneClientOptions = {}) {
     super();
-    const options = clientOptions instanceof LoxoneClientOptions ? clientOptions : new LoxoneClientOptions(clientOptions);
+    const options = resolveOptions(clientOptions);
 
-    this.log = new AnsiLogger({
-      logName: LoxoneClient.name,
-      logTimestampFormat: TimestampFormat.TIME_MILLIS,
-      logLevel: options.logLevel,
-    });
+    this.log =
+      clientOptions.logger ??
+      new AnsiLogger({
+        logName: LoxoneClient.name,
+        logTimestampFormat: TimestampFormat.TIME_MILLIS,
+        logLevel: options.logLevel,
+      });
+    if (clientOptions.logger && clientOptions.logLevel !== undefined) this.log.logLevel = clientOptions.logLevel;
     this.address = address;
     this.username = username;
     this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);

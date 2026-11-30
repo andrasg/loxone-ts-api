@@ -4,7 +4,7 @@ export default LoxoneClient;
 export { LoxoneClient };
 export type { LoxoneFindResult, LogLevelName } from './LoxoneClient.js';
 export type { default as LoxoneClientEvents } from './LoxoneClientEvents.js';
-export type { LoxoneClientOptions, LoxoneTokenType } from './LoxoneClientOptions.js';
+export type { LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions } from './LoxoneClientOptions.js';
 export { default as LoxoneClientState } from './LoxoneClientState.js';
 
 export { LoxoneAuthError } from './Errors/LoxoneAuthError.js';

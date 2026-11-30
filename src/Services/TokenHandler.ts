@@ -1,7 +1,7 @@
 import type { AnsiLogger } from 'node-ansi-logger';
 
 import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
-import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type { ResolvedLoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
 import { hash, hmacHash } from '../Utils/Hasher.js';
@@ -32,10 +32,10 @@ class TokenHandler {
   private refreshMaxRetries = 5;
   private refreshRetries = 0;
   log: AnsiLogger;
-  private options: LoxoneClientOptions;
+  private options: ResolvedLoxoneClientOptions;
   private tokenStore: TokenStore | undefined;
 
-  constructor(auth: Auth, log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
+  constructor(auth: Auth, log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: ResolvedLoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.auth = auth;
     this.connection = connection;

@@ -2,7 +2,7 @@ import { constants, publicEncrypt } from 'node:crypto';
 
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type { ResolvedLoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
@@ -25,7 +25,7 @@ class Auth {
   log: AnsiLogger;
   private network: NetworkAdapter;
 
-  constructor(log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
+  constructor(log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: ResolvedLoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.connection = connection;
     this.username = username;

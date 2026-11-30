@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { LogLevel } from 'node-ansi-logger';
+import { type AnsiLogger, LogLevel } from 'node-ansi-logger';
 
 import type { LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 import { type NetworkAdapter, NodeNetworkAdapter } from './Network/NetworkAdapter.js';
@@ -13,65 +13,83 @@ import { type NetworkAdapter, NodeNetworkAdapter } from './Network/NetworkAdapte
 type LoxoneTokenType = 'web' | 'app';
 
 /**
- * Options for configuring the LoxoneClient
+ * Options for configuring the LoxoneClient, all of them are optional
  */
-class LoxoneClientOptions {
-  /** Whether to enable automatic reconnection */
-  public autoReconnectEnabled: boolean;
-  /** Whether to enable keep-alive */
-  public keepAliveEnabled: boolean;
-  /** Whether to enable message logging */
-  public messageLogEnabled: boolean;
-  /** Whether to log all events even when using a UUID watch list */
-  public logAllEvents: boolean;
-  /** The logging level for the LoxoneClient */
-  public logLevel: LogLevel;
-  /** Whether to maintain the latest event for each state */
-  public maintainLatestEvents: boolean;
+interface LoxoneClientOptions {
+  /** Whether to enable automatic reconnection, defaults to true */
+  autoReconnectEnabled?: boolean;
+  /** Whether to enable keep-alive, defaults to true */
+  keepAliveEnabled?: boolean;
+  /** Whether to enable message logging, defaults to true */
+  messageLogEnabled?: boolean;
+  /** Whether to log all events even when using a UUID watch list, defaults to false */
+  logAllEvents?: boolean;
+  /** The logging level for the LoxoneClient, defaults to LogLevel.INFO */
+  logLevel?: LogLevel;
+  /**
+   * Logger to log to instead of creating one, e.g. to share it with the application. Its log level is only changed if
+   * logLevel is set
+   */
+  logger?: AnsiLogger;
+  /** Whether to maintain the latest event for each state, defaults to true */
+  maintainLatestEvents?: boolean;
   /** The UUID of the client, defaults to '11fecda8-c89a-48fb-8209-45ed851e81c7' */
-  public clientUuid: string;
+  clientUuid?: string;
   /** The type of token to request, "web" (short lived) or "app" (long lived), defaults to "web" */
-  public tokenType: LoxoneTokenType;
+  tokenType?: LoxoneTokenType;
   /** Whether to persist the token on disk and reuse it across connections, defaults to false */
-  public tokenPersistenceEnabled: boolean;
+  tokenPersistenceEnabled?: boolean;
   /** Directory used for token persistence, defaults to '.loxone-ts-api' in the current working directory */
-  public tokenPersistencePath: string;
+  tokenPersistencePath?: string;
   /**
    * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path) or consoleMfaCodeProvider().
    * When omitted, users requiring a login code can only authenticate with an existing token
    */
-  public mfaCodeProvider: LoxoneMfaCodeProvider | undefined;
+  mfaCodeProvider?: LoxoneMfaCodeProvider;
   /**
    * Whether to switch to the Miniserver's local address after connecting remotely, e.g. via Remote Connect, defaults
    * to false, which only uses the supplied address
    */
-  public preferLocalConnection: boolean;
+  preferLocalConnection?: boolean;
   /**
    * Network adapter all DNS lookups, http(s) requests and websocket connections go through, defaults to a
    * NodeNetworkAdapter using Node.js DNS, fetch and the ws package. Replaced in tests to simulate the network
    * @internal
    */
-  public networkAdapter: NetworkAdapter;
-
-  constructor(options: Partial<LoxoneClientOptions> = {}) {
-    this.logLevel = options.logLevel ?? LogLevel.INFO;
-    this.autoReconnectEnabled = options.autoReconnectEnabled ?? true;
-    this.keepAliveEnabled = options.keepAliveEnabled ?? true;
-    this.messageLogEnabled = options.messageLogEnabled ?? true;
-    this.logAllEvents = options.logAllEvents ?? false;
-    this.maintainLatestEvents = options.maintainLatestEvents ?? true;
-    this.clientUuid = options.clientUuid ?? '11fecda8-c89a-48fb-8209-45ed851e81c7';
-    this.tokenType = options.tokenType ?? 'web';
-    if (this.tokenType !== 'web' && this.tokenType !== 'app') {
-      throw new Error(`Invalid tokenType '${String(this.tokenType)}', expected 'web' or 'app'`);
-    }
-    this.tokenPersistenceEnabled = options.tokenPersistenceEnabled ?? false;
-    this.tokenPersistencePath = options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api');
-    this.mfaCodeProvider = options.mfaCodeProvider;
-    this.preferLocalConnection = options.preferLocalConnection ?? false;
-    this.networkAdapter = options.networkAdapter ?? new NodeNetworkAdapter();
-  }
+  networkAdapter?: NetworkAdapter;
 }
 
-export { LoxoneClientOptions };
-export type { LoxoneTokenType };
+/**
+ * The client options with the defaults applied
+ */
+type ResolvedLoxoneClientOptions = Required<Omit<LoxoneClientOptions, 'logger' | 'mfaCodeProvider'>> & Pick<LoxoneClientOptions, 'mfaCodeProvider'>;
+
+/**
+ * Applies the defaults to the client options and validates them
+ * @param {LoxoneClientOptions} options the options supplied to the client
+ * @returns {ResolvedLoxoneClientOptions} the options with the defaults applied
+ */
+function resolveOptions(options: LoxoneClientOptions = {}): ResolvedLoxoneClientOptions {
+  const tokenType = options.tokenType ?? 'web';
+  if (tokenType !== 'web' && tokenType !== 'app') {
+    throw new Error(`Invalid tokenType '${String(tokenType)}', expected 'web' or 'app'`);
+  }
+  return {
+    logLevel: options.logLevel ?? options.logger?.logLevel ?? LogLevel.INFO,
+    autoReconnectEnabled: options.autoReconnectEnabled ?? true,
+    keepAliveEnabled: options.keepAliveEnabled ?? true,
+    messageLogEnabled: options.messageLogEnabled ?? true,
+    logAllEvents: options.logAllEvents ?? false,
+    maintainLatestEvents: options.maintainLatestEvents ?? true,
+    clientUuid: options.clientUuid ?? '11fecda8-c89a-48fb-8209-45ed851e81c7',
+    tokenType,
+    tokenPersistenceEnabled: options.tokenPersistenceEnabled ?? false,
+    tokenPersistencePath: options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api'),
+    mfaCodeProvider: options.mfaCodeProvider,
+    preferLocalConnection: options.preferLocalConnection ?? false,
+    networkAdapter: options.networkAdapter ?? new NodeNetworkAdapter(),
+  };
+}
+
+export { resolveOptions };
+export type { LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions };
