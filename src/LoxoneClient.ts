@@ -777,6 +777,12 @@ class LoxoneClient extends EventEmitter {
     this.webSocketConnection.on('event_table_text', (eventTable: LoxoneTextEvent[]) => {
       this.filterAndLogAndEmitEvents(eventTable);
     });
+    this.webSocketConnection.on('event_table_day_timer', (eventTable: LoxoneDayTimerEvent[]) => {
+      this.filterAndLogAndEmitEvents(eventTable);
+    });
+    this.webSocketConnection.on('event_table_weather', (eventTable: LoxoneWeatherEvent[]) => {
+      this.filterAndLogAndEmitEvents(eventTable);
+    });
 
     this.wiredConnection = this.webSocketConnection;
   }
