@@ -17,6 +17,7 @@
   "main": "dist/LoxoneClient.js",
   "types": "dist/LoxoneClient.d.ts",
   "files": [
+    "API.md",
     "dist",
     "src",
     "!**/workbench.*"
