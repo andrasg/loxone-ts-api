@@ -81,7 +81,7 @@ When persistence is enabled:
 
 - `connect()` authenticates with the persisted token if it is still valid, otherwise (expired or rejected) it acquires a new one
 - acquired and refreshed tokens are written to the store
-- `disconnect()` does not invalidate the token, unless `disconnect(false)` is called explicitly, which kills the token and removes it from the store
+- `disconnect()` does not invalidate the token, unless `disconnect({ killToken: true })` is called explicitly, which kills the token and removes it from the store
 
 ```ts
 const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
@@ -181,10 +181,10 @@ client.on('error', (error) => {
 await client.connect();
 
 // gets acquired token
-const token = client.auth.tokenHandler.token;
+const token = client.token;
 
 // disconnects and skips invalidation of token
-await client.disconnect(true);
+await client.disconnect({ killToken: false });
 
 // uses supplied token for auth instead of acquiring a new one
 await client.connect(token);
@@ -227,7 +227,15 @@ This will yield a log output similar to:
 
 ## Upgrading to 3.0
 
-- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is still available. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
+- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
+- Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
+- `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
+- `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`.
+- `find()` no longer prints a table, use `describe()` to print its results.
+- `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.
+- `LoxoneClientState` is a const object and a string union type instead of an enum. `LoxoneClientState.ready` still works, and states can be compared to strings, e.g. `client.state === 'ready'`.
+- Events are immutable, their fields are `readonly`. Their `state` is resolved when they are received, `isEnriched` is removed, check `event.state` instead. `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`.
+- All errors thrown by the client extend `LoxoneError`. Public methods reject with them as is instead of wrapping them in an `Error`. Calls in a wrong state reject with `LoxoneStateError`, unanswered commands with `LoxoneTimeoutError`.
 - `LoxoneClientOptions` is an interface, all its fields are optional. `client.options` holds the resolved options.
 - Event `toString()` no longer contains ANSI color codes, see `formatEvent`.
 - The structure is parsed into `LoxoneStructure`, `client.controls`, `client.states` and `client.rooms` are replaced on every `parseStructureFile()`, controls in nested subcontrols are included.

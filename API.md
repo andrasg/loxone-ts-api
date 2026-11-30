@@ -72,6 +72,19 @@ The outcome is logged:
 
 Connecting to the local address can fail when the client is not in the Miniserver's network, a firewall blocks it, or, on a Gen.2 Miniserver, `msInfo.localUrl` contains an http port that does not serve https.
 
+## Properties
+
+| property        | description                                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| state           | the `LoxoneClientState` of the client, e.g. `'ready'`                                                                                   |
+| token           | the token in use, `undefined` before one is acquired                                                                                    |
+| tokenValidUntil | the `Date` the token in use expires at, `undefined` before one is acquired                                                              |
+| structureFile   | the `StructureFile` (`LoxAPP3.json`) downloaded by `getStructureFile()`. Assign a cached copy before `parseStructureFile()` to reuse it |
+| controls        | the controls of the parsed structure, by UUID                                                                                           |
+| states          | the states of the parsed structure, by UUID                                                                                             |
+| rooms           | the rooms of the parsed structure, by UUID                                                                                              |
+| options         | the client options with the defaults applied                                                                                            |
+
 ## `LoxoneClient.connect()`
 
 Initiates the connection to the Loxone Miniserver, negotiates session keys and encryption parameters, as well as attempts token authentication.
@@ -102,12 +115,12 @@ Disconnects the connection and cleans up internal states.
 ### Parameters
 
 ```ts
-async disconnect(preserveToken: boolean = clientOptions.tokenPersistenceEnabled)
+async disconnect(options?: { killToken?: boolean })
 ```
 
-| parameter     | description                                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| preserveToken | optional parameter to skip killing the obtained token so it remains valid after disconnection. Defaults to `true` when token persistence is enabled, `false` otherwise |
+| parameter         | description                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` when token persistence is enabled, `true` otherwise |
 
 ## `LoxoneClient.getStructureFile()`
 
@@ -116,8 +129,10 @@ Retrieves the Loxone structure file (`LoxAPP3.json`)
 ### Parameters
 
 ```ts
-async getStructureFile()
+async getStructureFile(): Promise<StructureFile>
 ```
+
+Only the fields used by the client are typed in `StructureFile`, the others are `unknown`.
 
 ## `LoxoneClient.parseStructureFile()`
 
@@ -212,8 +227,8 @@ The error message includes the control UUID, command, and response code.
 `control`, and parsed response data. A 404 error also identifies the control as not found.
 Failures are logged; commands are not retried or compensated.
 
-Transport failures and calls made before the client is ready continue to reject with
-an `Error` whose `cause` is the original failure.
+Calls made before the client is ready reject with `LoxoneStateError`, unanswered commands
+with `LoxoneTimeoutError`, see [Errors](#errors).
 
 **Compatibility change:** Non-200 responses and responses with `value: "0"` previously
 only logged errors and resolved. Callers must now handle their rejected promises.
@@ -250,7 +265,7 @@ An empty string or `"*"` returns everything. Other strings are literal substring
 not wildcard patterns or regular expressions. No matches returns empty arrays.
 The returned arrays contain the original objects from the client's collections.
 
-Every call prints a table, regardless of the configured log level.
+Use `describe()` to print the results.
 
 The method reuses an already parsed structure or parses a previously loaded one.
 Otherwise it fetches and parses the structure, connecting and authenticating first
@@ -260,9 +275,33 @@ retry. Calls made while the client is connecting/reconnecting reject if they nee
 a connection. Connection, download and parsing failures are logged and reject the promise.
 
 ```ts
-await new LoxoneClient(ip, user, pass).find('*'); // Print all controls and states.
-const { states } = await client.find('kitchen'); // Reuse an existing client.
+const client = new LoxoneClient(ip, user, pass);
+const { controls } = await client.find('kitchen'); // Connects, parses the structure and disconnects.
+console.table(controls.map((control) => ({ uuid: control.uuid, ...client.describe(control) })));
 ```
+
+## `LoxoneClient.describe()`
+
+```ts
+describe(control: Control): ControlDescription
+// ControlDescription is a named type export: { category: string; room: string; control: string }
+```
+
+Returns the category and room names of a control of the parsed structure, and its path, e.g. `"Parent/Subcontrol"`.
+
+## Errors
+
+All errors thrown by the client extend the named export `LoxoneError`. Public methods reject with them as is,
+other failures are rejected with an `Error` whose message describes the operation, e.g.
+`"Could not enable updates: ..."`, and whose `cause` is the original failure.
+
+| error                      | thrown when                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `LoxoneStateError`         | the client is not in a state the method can be called in, `error.state` holds the state     |
+| `LoxoneTimeoutError`       | the Miniserver does not answer a command in time, see `error.command` and `error.timeoutMs` |
+| `LoxoneControlError`       | `control()` is answered with a code other than 200 or the value `"0"`                       |
+| `LoxoneAuthError`          | the Miniserver rejects authentication, also emitted via `authenticationFailed`              |
+| `UnsupportedFirmwareError` | the firmware of the Miniserver is older than 11.2                                           |
 
 ## `LoxoneClient.setLogLevel()`
 
