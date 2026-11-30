@@ -291,3 +291,15 @@ Refreshes the active token if it is still valid. If not, attempts to acquire a n
 ```ts
 async refreshToken()
 ```
+
+## `LoxoneClient.getIp()`
+
+Gets the IP address of the Miniserver in its local network by sending `jdev/cfg/ip`. Useful to find the local address when connected via Remote Connect.
+
+### Parameters
+
+```ts
+async getIp(): Promise<string>
+```
+
+Rejects if the client is not ready or the Miniserver refuses the request, e.g. because the user lacks the required rights.

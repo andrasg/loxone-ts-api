@@ -400,6 +400,20 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
+   * Gets the IP address of the Loxone Miniserver in its local network.
+   * @returns {Promise<string>} The IP address, e.g. 192.168.1.47
+   * @throws {Error} If the client is not ready or the Miniserver refuses the request.
+   */
+  async getIp(): Promise<string> {
+    const response = await this.sendTextCommand('jdev/cfg/ip');
+    if (response.code !== 200) {
+      this.log.error(`Could not get IP address: response code ${response.code}`);
+      throw new Error(`Could not get IP address: response code ${response.code}`);
+    }
+    return String(response.value);
+  }
+
+  /**
    * Sends a text command to the Loxone Miniserver. If a Miniserver Gen.1 is used, command encryption will be used.
    * @param {string} command The command to send
    * @param {number} timeoutOverride (optional) timeoutoverride for this command
