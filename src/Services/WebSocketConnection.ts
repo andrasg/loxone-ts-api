@@ -9,6 +9,7 @@ import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.j
 import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import { cloudDnsLookup } from '../Utils/CloudDnsLookup.js';
 import { maskEnc } from '../Utils/Masker.js';
 import { rawDataToString } from '../Utils/RawData.js';
 import FileMessage from '../WebSocketMessages/FileMessage.js';
@@ -65,7 +66,8 @@ class WebSocketConnection extends EventEmitter {
     }
     const wsUrl = new URL('ws/rfc6455', this.baseUrl);
     wsUrl.protocol = this.baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-    this.ws = new WebSocket(wsUrl, 'remotecontrol');
+    const lookup = await cloudDnsLookup(this.baseUrl, this.log);
+    this.ws = new WebSocket(wsUrl, 'remotecontrol', lookup ? { lookup } : undefined);
     this.ws.on('open', () => {
       this.emit('connected');
     });

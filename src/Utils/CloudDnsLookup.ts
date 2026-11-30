@@ -1,0 +1,68 @@
+import dns from 'node:dns/promises';
+import { get } from 'node:https';
+import { isIP, type LookupFunction } from 'node:net';
+
+import type { AnsiLogger } from 'node-ansi-logger';
+
+const CLOUD_DNS_SUFFIX = '.dyndns.loxonecloud.com';
+
+/**
+ * Extracts the IP address encoded in the first label of a Loxone CloudDNS hostname,
+ * e.g. 192-168-1-47.{snr}.dyndns.loxonecloud.com or 2001-db8-1c16-d74a--1.{snr}.dyndns.loxonecloud.com.
+ * @param {string} hostname CloudDNS hostname
+ * @returns {string | undefined} the IP address, or undefined if the first label is not an encoded IP address
+ */
+export function ipFromCloudDnsHostname(hostname: string): string | undefined {
+  const label = hostname.split('.')[0];
+  const ipv4 = label.replaceAll('-', '.');
+  if (isIP(ipv4) === 4) return ipv4;
+  const ipv6 = label.replaceAll('-', ':');
+  if (isIP(ipv6) === 6) return ipv6;
+  return undefined;
+}
+
+/**
+ * Returns a lookup override for an https CloudDNS URL whose hostname does not resolve, e.g. because DNS rebind
+ * protection drops answers with private addresses. The connection then goes to the IP address encoded in the
+ * hostname, while TLS still verifies the certificate against the hostname.
+ * @param {URL} url URL to connect to
+ * @param {AnsiLogger} [log] logger noting when the override is used
+ * @returns {Promise<LookupFunction | undefined>} the lookup override, or undefined if regular DNS should be used
+ */
+export async function cloudDnsLookup(url: URL, log?: AnsiLogger): Promise<LookupFunction | undefined> {
+  if (url.protocol !== 'https:' && url.protocol !== 'wss:') return undefined;
+  const hostname = url.hostname.toLowerCase();
+  if (!hostname.endsWith(CLOUD_DNS_SUFFIX)) return undefined;
+
+  try {
+    await dns.lookup(hostname);
+    return undefined;
+  } catch (error: unknown) {
+    const address = ipFromCloudDnsHostname(hostname);
+    if (!address) return undefined;
+    const family = isIP(address);
+    log?.info(`Could not resolve ${hostname} (${error instanceof Error && 'code' in error ? String(error.code) : 'error'}), connecting to ${address} directly`);
+    return (_hostname, options, callback) => {
+      if (options.all) callback(null, [{ address, family }]);
+      else callback(null, address, family);
+    };
+  }
+}
+
+/**
+ * Gets the response body as text, fetch does not support a lookup override so https.get is used.
+ * @param {URL} url https URL to get
+ * @param {LookupFunction} lookup lookup override
+ * @returns {Promise<string>} the response body
+ */
+export async function httpsGetText(url: URL, lookup: LookupFunction): Promise<string> {
+  return new Promise((resolve, reject) => {
+    get(url, { lookup }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => (body += chunk));
+      response.on('end', () => resolve(body));
+      response.on('error', reject);
+    }).on('error', reject);
+  });
+}

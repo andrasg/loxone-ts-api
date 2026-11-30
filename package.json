@@ -1,6 +1,6 @@
 {
   "name": "loxone-ts-api",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "TypeScript client for the Loxone API",
   "keywords": [
     "api",
