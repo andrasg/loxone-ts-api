@@ -40,7 +40,7 @@ Initiates the connection to the Loxone Miniserver, negotiates session keys and e
 Goes through the following sequence
 
 1. Wire up events so LoxoneClient starts emitting connection and Loxone related events
-1. Checks the Loxone Miniserver generation and firmware version
+1. Checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 sets the state to `error` without reconnecting automatically
 1. Connects the WebSocket connection
 1. Performs key exchange and authentication, and schedules automatic token refresh
 1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`)

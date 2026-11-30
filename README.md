@@ -54,7 +54,7 @@ Await command calls inside `try`/`catch` or handle their promise rejections. In 
 
 ## Requirements
 
-Requires a Loxone Miniserver with firmware version 11.2 or higher.
+Requires a Loxone Miniserver with firmware version 11.2 or higher. `connect()` refuses older firmware, setting the state to `error`.
 
 ## Authentication
 

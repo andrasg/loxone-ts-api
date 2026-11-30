@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import { exit } from 'node:process';
 
 import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from 'node-ansi-logger';
 
@@ -49,6 +48,8 @@ const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;
 
 // thrown when disconnect() stops waiting for a login code
 class LoginCodeRequestAborted extends Error {}
+// thrown when the Miniserver firmware is older than the client supports
+class UnsupportedFirmwareError extends Error {}
 
 // settles with the promise, or rejects as soon as the signal is aborted
 async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -209,6 +210,11 @@ class LoxoneClient extends EventEmitter {
       }
       this.log.error(`Could not connect: ${describeError(error)}`, error);
       this.setState(LoxoneClientState.error);
+      if (error instanceof UnsupportedFirmwareError) {
+        this.log.error('Not reconnecting automatically, as the firmware needs to be updated');
+        this.autoReconnect.suspend();
+        return;
+      }
       if (error instanceof LoxoneAuthError) {
         this.emit('authentication_failed', error);
         if (!error.retryable) {
@@ -762,11 +768,10 @@ class LoxoneClient extends EventEmitter {
 
     const jsonString = data.LL.value.replace(/'/g, '"');
     const dataJson = JSON.parse(jsonString);
-    const version = dataJson.version;
-    const versionParts = version.split('.');
-    if (versionParts[0] < 11 || (versionParts[0] === 11 && versionParts[1] < 2)) {
-      this.log.error(`Unsupported Loxone firmware version, needs to be at least 11.2: ${version}`);
-      exit(1);
+    const version = String(dataJson.version);
+    const [major = Number.NaN, minor = Number.NaN] = version.split('.').map(Number);
+    if (!(major > 11 || (major === 11 && minor >= 2))) {
+      throw new UnsupportedFirmwareError(`Unsupported Loxone firmware version ${version}, needs to be at least 11.2`);
     }
 
     if (dataJson.httpsStatus) {

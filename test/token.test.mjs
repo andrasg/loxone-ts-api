@@ -266,6 +266,30 @@ void test('non-retryable authentication errors stop auto-reconnect until the nex
   assert.equal(start.mock.callCount(), 1);
 });
 
+void test('connect stops on unsupported firmware versions without reconnecting', async (t) => {
+  const connect = t.mock.method(WebSocketConnection.prototype, 'connect', async () => Promise.resolve());
+  for (const [version, supported] of [
+    ['10.5.12.4', false],
+    ['11.1.9.3', false],
+    ['11.2.0.1', true],
+    ['12.0.2.24', true],
+    ['17.3.1.2', true],
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => Promise.resolve(Response.json({ LL: { Code: '200', value: `{'version':'${version}','httpsStatus':0}` } })));
+    const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE });
+    if (supported) {
+      Reflect.set(client, 'baseUrl', new URL('http://localhost'));
+      await client.checkVersion();
+      continue;
+    }
+    const start = t.mock.method(Reflect.get(client, 'autoReconnect'), 'startAutoReconnect', async () => Promise.resolve());
+    await client.connect();
+    assert.equal(client.state, LoxoneClientState.error, version);
+    assert.equal(connect.mock.callCount(), 0);
+    assert.equal(start.mock.callCount(), 0);
+  }
+});
+
 void test('documented MFA and password change responses are parsed from the wire format', async (t) => {
   // examples taken verbatim from "Communicating with the Miniserver" (Config 17.3)
   const mfa = `{"LL": {
