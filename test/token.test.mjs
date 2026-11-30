@@ -48,12 +48,7 @@ function createClient(tokenPersistencePath, options = {}) {
 
 // Simulates the Miniserver: `handler` answers every encrypted command.
 function mockMiniserver(t, handler) {
-  t.mock.method(Auth.prototype, 'getUserKey', async function () {
-    this.userKey = Buffer.from('00', 'hex');
-    this.userSalt = 'salt';
-    this.userHashAlg = 'SHA256';
-    return Promise.resolve();
-  });
+  t.mock.method(Auth.prototype, 'getUserKey', async () => Promise.resolve({ key: Buffer.from('00', 'hex'), salt: 'salt', hashAlg: 'SHA256' }));
   return t.mock.method(WebSocketConnection.prototype, 'sendEncryptedTextCommand', async (cmd) => Promise.resolve(handler(cmd)));
 }
 

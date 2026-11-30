@@ -7,7 +7,7 @@ import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
 import CommandEncryption from './CommandEncryption.js';
-import TokenHandler from './TokenHandler.js';
+import TokenHandler, { type UserKey } from './TokenHandler.js';
 import type TokenStore from './TokenStore.js';
 
 class Auth {
@@ -18,10 +18,6 @@ class Auth {
   private publicKey: { key: string; padding: number } | undefined;
   private sessionKey: string | undefined;
   tokenHandler: TokenHandler;
-  userKey: Buffer<ArrayBuffer> | undefined;
-  userHashAlg: string | undefined;
-  userSalt: string | undefined;
-  commandEncryption: CommandEncryption;
   log: AnsiLogger;
   private network: NetworkAdapter;
 
@@ -32,9 +28,7 @@ class Auth {
     this.password = password;
     this.network = options.networkAdapter;
 
-    this.tokenHandler = new TokenHandler(this, log, this.connection, this.username, this.password, options, tokenStore);
-    this.commandEncryption = new CommandEncryption(this);
-    connection.commandEncryption = this.commandEncryption;
+    this.tokenHandler = new TokenHandler(async () => this.getUserKey(), log, this.connection, this.username, this.password, options, tokenStore);
   }
 
   async authenticate(baseUrl: URL, existingToken?: string, otpCode?: string): Promise<void> {
@@ -48,11 +42,10 @@ class Auth {
     // TODO
 
     // 3. + 4. generate a new AES key, IV and salt for every connection, so its commands cannot be replayed on another
-    this.commandEncryption = new CommandEncryption(this);
-    this.connection.commandEncryption = this.commandEncryption;
+    const encryption = new CommandEncryption();
 
     // 5. encrypt key+iv with public key
-    const payload = `${this.commandEncryption.key.toString('hex')}:${this.commandEncryption.iv.toString('hex')}`;
+    const payload = `${encryption.key.toString('hex')}:${encryption.iv.toString('hex')}`;
     const encrypted = publicEncrypt(this.publicKey, Buffer.from(payload));
     this.sessionKey = encrypted.toString('base64');
 
@@ -62,6 +55,7 @@ class Auth {
     if (response.code !== 200) {
       throw new Error(`Failed to exchange session key: ${response.code}`);
     }
+    this.connection.setCommandEncryption(encryption);
 
     // 7. random salt - generated with the AES key
 
@@ -97,7 +91,11 @@ class Auth {
     };
   }
 
-  async getUserKey(): Promise<void> {
+  /**
+   * Gets the user specific key, salt and hash algorithm, valid for one hash
+   * @returns {Promise<UserKey>} the user key
+   */
+  async getUserKey(): Promise<UserKey> {
     const getKeyCommand = `jdev/sys/getkey2/${this.username}`;
     const getKeyResponse = await this.connection.sendEncryptedTextCommand(getKeyCommand);
     if (getKeyResponse.code !== 200) {
@@ -108,10 +106,8 @@ class Auth {
     }
 
     // server returns the key as a hex-encoded string; convert to raw bytes
-    const serverKeyHex = getKeyResponse.value.key;
-    this.userKey = Buffer.from(serverKeyHex, 'hex');
-    this.userSalt = getKeyResponse.value.salt;
-    this.userHashAlg = getKeyResponse.value.hashAlg;
+    const { key, salt, hashAlg } = getKeyResponse.value;
+    return { key: Buffer.from(String(key), 'hex'), salt: String(salt), hashAlg: String(hashAlg) };
   }
 }
 

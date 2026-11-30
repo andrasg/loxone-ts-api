@@ -139,7 +139,7 @@ class LoxoneClient extends EventEmitter {
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
     this.createAuth = (connection): Auth => new Auth(this.log, connection, username, password, options, tokenStore);
     this.auth = this.createAuth(this.webSocketConnection);
-    this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
+    this.autoReconnect = new AutoReconnect(async (token) => this.connect(token), this.log, options.autoReconnectEnabled);
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
   }

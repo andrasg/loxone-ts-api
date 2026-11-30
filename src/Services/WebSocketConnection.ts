@@ -35,8 +35,8 @@ class WebSocketConnection extends EventEmitter {
   private nextExpectedMessageType: MessageType = MessageType.HEADER;
   private ws: WebSocket | undefined;
   private baseUrl: URL | undefined;
-  // set by the Auth authenticating this connection
-  commandEncryption: CommandEncryption | undefined;
+  // set by the Auth after exchanging the session key of this connection
+  private commandEncryption: CommandEncryption | undefined;
 
   // keepalive handling
   private keepAliveInterval: NodeJS.Timeout | undefined;
@@ -92,6 +92,14 @@ class WebSocketConnection extends EventEmitter {
       this.ws?.on('open', resolve);
       this.ws?.on('error', reject);
     });
+  }
+
+  /**
+   * Sets the encryption of the commands sent with encrypt = true, after its session key was exchanged
+   * @param {CommandEncryption} encryption The command encryption of this connection
+   */
+  setCommandEncryption(encryption: CommandEncryption): void {
+    this.commandEncryption = encryption;
   }
 
   enableKeepAlive(): void {

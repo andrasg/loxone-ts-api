@@ -6,7 +6,6 @@ import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
 import { hash, hmacHash } from '../Utils/Hasher.js';
 import type TextMessage from '../WebSocketMessages/TextMessage.js';
-import type Auth from './Auth.js';
 import type TokenStore from './TokenStore.js';
 
 // token permissions as documented in "Communicating with the Miniserver" - List of permission bit-flags
@@ -14,9 +13,16 @@ const TOKEN_PERMISSIONS = { web: 2, app: 4 } as const;
 // the documentation asks to allow at least 15 seconds for getjwt, as it may send a login code email
 const GETJWT_TIMEOUT_MS = 30_000;
 
+/** The user specific key, salt and hash algorithm returned by jdev/sys/getkey2 */
+export interface UserKey {
+  key: Buffer;
+  salt: string;
+  hashAlg: string;
+}
+
 class TokenHandler {
   token: string | undefined;
-  auth: Auth;
+  private readonly getUserKey: () => Promise<UserKey>;
   username: string;
   connection: WebSocketConnection;
   // the Miniserver returns validUntil as a number, seconds since 2009-01-01 UTC
@@ -35,9 +41,17 @@ class TokenHandler {
   private options: ResolvedLoxoneClientOptions;
   private tokenStore: TokenStore | undefined;
 
-  constructor(auth: Auth, log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: ResolvedLoxoneClientOptions, tokenStore?: TokenStore) {
+  constructor(
+    getUserKey: () => Promise<UserKey>,
+    log: AnsiLogger,
+    connection: WebSocketConnection,
+    username: string,
+    password: string,
+    options: ResolvedLoxoneClientOptions,
+    tokenStore?: TokenStore,
+  ) {
     this.log = log;
-    this.auth = auth;
+    this.getUserKey = getUserKey;
     this.connection = connection;
     this.username = username;
     this.password = password;
@@ -59,12 +73,10 @@ class TokenHandler {
     }
 
     // 1. Acquire new “key”, “salt” & “hashAlg” at once using “jdev/sys/getkey2/{user}”
-    await this.auth.getUserKey();
-
-    if (!this.auth.userKey) throw new Error('User key is missing');
+    const userKey = await this.getUserKey();
 
     // 2. hash token
-    const tokenHash = hmacHash(this.token, this.auth.userKey);
+    const tokenHash = hmacHash(this.token, userKey.key);
 
     // 3. Request a JSON Web Token “jdev/sys/refreshjwt/{tokenHash}/{this.username}”
     const refreshTokenCommand = `jdev/sys/refreshjwt/${tokenHash}/${this.username}`;
@@ -86,23 +98,22 @@ class TokenHandler {
    */
   async acquireToken(otpCode?: string): Promise<void> {
     // 1. Acquire the “key”, “salt” & “hashAlg” at once using “jdev/sys/getkey2/{user}”
-    await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error('User key is missing');
+    const userKey = await this.getUserKey();
 
     // 2. Hash the password including the user specific salt
-    const pwdHashPayload = `${this.password}:${this.auth.userSalt}`;
-    const pwdHash = hash(pwdHashPayload, this.auth.userHashAlg).toUpperCase();
+    const pwdHashPayload = `${this.password}:${userKey.salt}`;
+    const pwdHash = hash(pwdHashPayload, userKey.hashAlg).toUpperCase();
 
     // 3. Create the hmac hash that includes the user name
     const userHashPayload = `${this.username}:${pwdHash}`;
-    const userHash = hmacHash(userHashPayload, this.auth.userKey);
+    const userHash = hmacHash(userHashPayload, userKey.key);
 
     // 4. Request a JSON Web Token “jdev/sys/getjwt/{hash}/{user}/{permission}/{uuid}/{info}”
     const permission = TOKEN_PERMISSIONS[this.options.tokenType];
     const uuid = this.options.clientUuid;
     const info = `loxone-ts-api-${this.username}`;
     // the login code is always hashed with SHA256, also if the password hash uses SHA1
-    const otp = otpCode ? `?otp=${hmacHash(otpCode, this.auth.userKey, 'sha256')}` : '';
+    const otp = otpCode ? `?otp=${hmacHash(otpCode, userKey.key, 'sha256')}` : '';
     const jwtUrl = `jdev/sys/getjwt/${userHash}/${this.username}/${permission}/${uuid}/${info}${otp}`;
     const jwtResponse = await this.connection.sendEncryptedTextCommand(jwtUrl, GETJWT_TIMEOUT_MS);
 
@@ -125,9 +136,8 @@ class TokenHandler {
     const tokenTocheck = token ?? this.token;
     if (!tokenTocheck) return;
 
-    await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error('User key is missing');
-    const tokenHash = hmacHash(tokenTocheck, this.auth.userKey);
+    const userKey = await this.getUserKey();
+    const tokenHash = hmacHash(tokenTocheck, userKey.key);
 
     const checkTokenCommand = `jdev/sys/checktoken/${tokenHash}/${this.username}`;
     const checkTokenResponse = await this.connection.sendEncryptedTextCommand(checkTokenCommand);
@@ -141,9 +151,8 @@ class TokenHandler {
   async authenticateWithToken(token: string): Promise<void> {
     if (!token) return;
 
-    await this.auth.getUserKey();
-    if (!this.auth.userKey) throw new Error('User key is missing');
-    const tokenHash = hmacHash(token, this.auth.userKey);
+    const userKey = await this.getUserKey();
+    const tokenHash = hmacHash(token, userKey.key);
 
     const authWithTokenCommand = `authwithtoken/${tokenHash}/${this.username}`;
     const authWithTokenResponse = await this.connection.sendEncryptedTextCommand(authWithTokenCommand);
@@ -188,10 +197,9 @@ class TokenHandler {
 
   async killToken(): Promise<void> {
     if (this.token) {
-      await this.auth.getUserKey();
-      if (!this.auth.userKey) throw new Error('User key is missing');
+      const userKey = await this.getUserKey();
 
-      const tokenHash = hmacHash(this.token, this.auth.userKey);
+      const tokenHash = hmacHash(this.token, userKey.key);
       const killTokenCommand = `jdev/sys/killtoken/${tokenHash}/${this.username}`;
       try {
         await this.connection.sendEncryptedTextCommand(killTokenCommand);
