@@ -2,7 +2,7 @@
 
 A Node module written in TypeScript for facilitating communication with Loxone Miniservers. Communication is done using http and WebSockets.
 
-Tested on Gen.1 Miniservers, but https support also added, so should work with Gen.2 Miniservers too.
+Tested on Gen.1 and Gen.2 Miniservers, including support for Remote Connect.
 
 ## Key featrues
 
@@ -40,7 +40,7 @@ const { controls, states } = await new LoxoneClient(ip, user, pass).find('contro
 ```
 
 Prints a table of matching controls and states with their UUIDs, category, room, control
-path and state name, and returns the matching objects. See `LoxoneClient.find()` below.
+path and state name, and returns the matching objects. See `LoxoneClient.find()` in the API docs.
 
 ### Watchlist
 
@@ -50,7 +50,7 @@ By default the client will emit all events received via websocket. You can add s
 
 The client tries to maintain the connection with the Miniserver even when network interruptions occur. Errors in command calls should not make the client crash.
 Await command calls inside `try`/`catch` or handle their promise rejections. In particular,
-`control()` rejects failed Miniserver responses as described below.
+`control()` rejects failed Miniserver responses.
 
 ## Requirements
 
