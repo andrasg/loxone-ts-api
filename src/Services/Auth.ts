@@ -4,7 +4,7 @@ import type { AnsiLogger } from 'node-ansi-logger';
 
 import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
-import { cloudDnsLookup, httpsGetText } from '../Utils/CloudDnsLookup.js';
+import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
 import CommandEncryption from './CommandEncryption.js';
 import TokenHandler from './TokenHandler.js';
 import type TokenStore from './TokenStore.js';
@@ -77,9 +77,8 @@ class Auth {
     if (!this.baseUrl) {
       throw new Error('Base URL is not set, cannot get public key');
     }
-    const url = new URL('jdev/sys/getcertificate', this.baseUrl);
-    const lookup = await cloudDnsLookup(url, this.log);
-    this.parsePublicKey(lookup ? await httpsGetText(url, lookup) : await (await fetch(url)).text());
+    const response = await cloudDnsFetch(new URL('jdev/sys/getcertificate', this.baseUrl), this.log);
+    this.parsePublicKey(await response.text());
   }
 
   private parsePublicKey(message: string): void {

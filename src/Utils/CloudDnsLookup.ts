@@ -50,18 +50,20 @@ export async function cloudDnsLookup(url: URL, log?: AnsiLogger): Promise<Lookup
 }
 
 /**
- * Gets the response body as text, fetch does not support a lookup override so https.get is used.
- * @param {URL} url https URL to get
- * @param {LookupFunction} lookup lookup override
- * @returns {Promise<string>} the response body
+ * Fetches a URL, falling back to https.get with the lookup override of {@link cloudDnsLookup} when needed, as fetch
+ * does not support a lookup override.
+ * @param {URL} url URL to fetch
+ * @param {AnsiLogger} [log] logger noting when the override is used
+ * @returns {Promise<Response>} the response
  */
-export async function httpsGetText(url: URL, lookup: LookupFunction): Promise<string> {
+export async function cloudDnsFetch(url: URL, log?: AnsiLogger): Promise<Response> {
+  const lookup = await cloudDnsLookup(url, log);
+  if (!lookup) return fetch(url);
   return new Promise((resolve, reject) => {
     get(url, { lookup }, (response) => {
-      let body = '';
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => (body += chunk));
-      response.on('end', () => resolve(body));
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: response.statusCode, statusText: response.statusMessage })));
       response.on('error', reject);
     }).on('error', reject);
   });

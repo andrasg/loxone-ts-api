@@ -21,6 +21,7 @@ import WebSocketConnection from './Services/WebSocketConnection.js';
 import Control from './Structure/Control.js';
 import Room from './Structure/Room.js';
 import State from './Structure/State.js';
+import { cloudDnsFetch } from './Utils/CloudDnsLookup.js';
 import { describeError } from './Utils/ErrorFormatter.js';
 import type FileMessage from './WebSocketMessages/FileMessage.js';
 import type TextMessage from './WebSocketMessages/TextMessage.js';
@@ -750,7 +751,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   private async checkVersion(): Promise<void> {
-    const response = await fetch(new URL('jdev/cfg/apiKey', this.baseUrl));
+    const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', this.baseUrl), this.log);
     if (response.status === 503) {
       throw new Error('Miniserver is rebooting');
     }
