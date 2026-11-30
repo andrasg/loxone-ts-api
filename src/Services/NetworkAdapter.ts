@@ -3,7 +3,7 @@ import dns from 'node:dns/promises';
 import { get } from 'node:https';
 import type { LookupFunction } from 'node:net';
 
-import { WebSocket } from 'ws';
+import { type ClientOptions, WebSocket } from 'ws';
 
 /** Options for {@link NetworkAdapter.fetch} */
 interface NetworkFetchOptions {
@@ -47,6 +47,13 @@ interface NetworkAdapter {
   openWebSocket(url: URL, protocol: string, options?: NetworkWebSocketOptions): WebSocket;
 }
 
+/**
+ * Time in milliseconds the connection may stay open after the closing handshake. The Miniserver sometimes answers a
+ * close frame, or sends one e.g. after killtoken, without closing the TCP connection, and the "close" event is only
+ * emitted when it is closed: after 30 seconds by default.
+ */
+const CLOSE_TIMEOUT = 1000;
+
 /** Network adapter using Node.js DNS, fetch, https and the ws package */
 class NodeNetworkAdapter implements NetworkAdapter {
   async lookup(hostname: string): Promise<LookupAddress> {
@@ -69,7 +76,13 @@ class NodeNetworkAdapter implements NetworkAdapter {
 
   openWebSocket(url: URL, protocol: string, options: NetworkWebSocketOptions = {}): WebSocket {
     const { lookup, handshakeTimeout } = options;
-    return new WebSocket(url, protocol, { ...(lookup && { lookup }), ...(handshakeTimeout && { handshakeTimeout }) });
+    // closeTimeout is supported by ws, but missing from @types/ws
+    const wsOptions: ClientOptions & { closeTimeout: number } = {
+      closeTimeout: CLOSE_TIMEOUT,
+      ...(lookup && { lookup }),
+      ...(handshakeTimeout && { handshakeTimeout }),
+    };
+    return new WebSocket(url, protocol, wsOptions);
   }
 }
 
