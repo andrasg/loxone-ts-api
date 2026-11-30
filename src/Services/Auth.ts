@@ -31,6 +31,7 @@ class Auth {
 
     this.tokenHandler = new TokenHandler(this, log, this.connection, this.username, this.password, options, tokenStore);
     this.commandEncryption = new CommandEncryption(this);
+    connection.commandEncryption = this.commandEncryption;
   }
 
   async authenticate(baseUrl: URL, existingToken?: string, otpCode?: string): Promise<void> {

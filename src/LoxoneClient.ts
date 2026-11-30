@@ -13,7 +13,7 @@ import LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
 import { isValidCode } from './LoxoneMfaCodeProvider.js';
-import { resolveBaseUrl } from './Services/AddressResolver.js';
+import { classifyAddress, resolveBaseUrl } from './Services/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
 import TokenStore from './Services/TokenStore.js';
@@ -23,9 +23,13 @@ import Room from './Structure/Room.js';
 import State from './Structure/State.js';
 import { cloudDnsFetch } from './Utils/CloudDnsLookup.js';
 import { describeError } from './Utils/ErrorFormatter.js';
+import { buildLocalUrl, isLocalUrl } from './Utils/LocalAddress.js';
 import type FileMessage from './WebSocketMessages/FileMessage.js';
 import type TextMessage from './WebSocketMessages/TextMessage.js';
 import UUID from './WebSocketMessages/UUID.js';
+
+// time the local connection has to open in, before staying on the remote one
+const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
 type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
 
@@ -67,8 +71,10 @@ function numberOf(value: unknown): number | undefined {
 }
 
 class LoxoneClient extends EventEmitter {
-  private readonly webSocketConnection: WebSocketConnection;
-  readonly auth: Auth;
+  private webSocketConnection: WebSocketConnection;
+  auth: Auth;
+  // creates the Auth of a connection, e.g. for the local connection replacing the remote one
+  private readonly createAuth: (connection: WebSocketConnection) => Auth;
   private readonly address: string;
   private readonly username: string;
   private baseUrl: URL | undefined;
@@ -76,7 +82,10 @@ class LoxoneClient extends EventEmitter {
   private readonly log: AnsiLogger;
   private readonly uuidWatchlist = new Set<string>();
   private isGen2 = false;
-  private wired = false;
+  // "local" and "snr" reported by jdev/cfg/apiKey
+  private isLocal: boolean | undefined;
+  private serialNr: string | undefined;
+  private wiredConnection: WebSocketConnection | undefined;
   private _state: LoxoneClientState = LoxoneClientState.disconnected;
   private isStructureFileParsed = false;
   private autoReconnect: AutoReconnect;
@@ -127,9 +136,10 @@ class LoxoneClient extends EventEmitter {
     });
     this.address = address;
     this.username = username;
-    this.webSocketConnection = new WebSocketConnection(this, this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled);
+    this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
-    this.auth = new Auth(this.log, this.webSocketConnection, username, password, options, tokenStore);
+    this.createAuth = (connection): Auth => new Auth(this.log, connection, username, password, options, tokenStore);
+    this.auth = this.createAuth(this.webSocketConnection);
     this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
     this.options = options;
 
@@ -194,12 +204,19 @@ class LoxoneClient extends EventEmitter {
         this.webSocketConnection?.enableKeepAlive();
       }
 
-      // 7. we're ready
+      // 7. switch to the local address when connected remotely
+      if (this.options.preferLocal) {
+        await this.upgradeToLocal();
+        // disconnected meanwhile, reconnecting is up to the disconnect handling
+        if ((this._state as LoxoneClientState) !== LoxoneClientState.authenticated) return;
+      }
+
+      // 8. we're ready
       this.setState(LoxoneClientState.ready);
       this.log.info('LoxoneClient is ready to receive commands');
       this.emit('ready');
 
-      // 7. re-enable updates if this is a reconnect and they were enabled before
+      // 9. re-enable updates if this is a reconnect and they were enabled before
       if (this.enableUpdatesRequested) {
         this.log.info('Re-enabling binary updates after reconnect');
         await this.enableUpdates();
@@ -650,8 +667,75 @@ class LoxoneClient extends EventEmitter {
     this.log.logLevel = level;
   }
 
+  /**
+   * Checks whether the connection is remote: via a serial number, or to a public IP address according to the Miniserver
+   * or the base URL
+   * @returns {boolean} true if the connection is remote
+   */
+  private isRemoteConnection(): boolean {
+    if (classifyAddress(this.address) === 'mac') return true;
+    if (this.isLocal !== undefined) return !this.isLocal;
+    return this.baseUrl !== undefined && !isLocalUrl(this.baseUrl);
+  }
+
+  /**
+   * Replaces a remote connection with one to the local address in the structure file's msInfo.localUrl,
+   * authenticated with the current token. Stays on the remote connection if the local one cannot be established.
+   */
+  private async upgradeToLocal(): Promise<void> {
+    const remoteUrl = this.baseUrl;
+    const token = this.auth.tokenHandler.token;
+    if (!remoteUrl || !token || !this.isRemoteConnection()) return;
+
+    let localUrl: URL | undefined;
+    try {
+      const structureFile = (await this.webSocketConnection.sendUnencryptedFileCommand('data/LoxAPP3.json')).data;
+      this.structureFile = structureFile;
+      const msInfo = structureFile?.msInfo;
+      if (typeof msInfo?.localUrl === 'string' && msInfo.localUrl) {
+        localUrl = buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.serialNr);
+      }
+    } catch (error: unknown) {
+      this.log.warn(`Could not get the local address, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    if (!localUrl || localUrl.origin === remoteUrl.origin) {
+      this.log.info(`No local address available, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    this.log.info(`Connecting locally to ${localUrl.origin}`);
+    const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled);
+    const auth = this.createAuth(connection);
+    try {
+      await connection.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
+      await auth.authenticate(localUrl, token);
+    } catch (error: unknown) {
+      auth.tokenHandler.clearScheduledRefresh();
+      connection.close('Local connection failed');
+      this.log.warn(`Local connection to ${localUrl.origin} not successful, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    // disconnected meanwhile, e.g. by disconnect() or the remote connection dropping
+    if (this._state !== LoxoneClientState.authenticated) {
+      auth.tokenHandler.clearScheduledRefresh();
+      connection.close('Disconnected while connecting locally');
+      return;
+    }
+
+    this.auth.tokenHandler.clearScheduledRefresh();
+    this.webSocketConnection.removeAllListeners();
+    this.webSocketConnection.close('Upgraded to local connection');
+    this.webSocketConnection = connection;
+    this.auth = auth;
+    this.baseUrl = localUrl;
+    this.wireUpEvents();
+    if (this.options.keepAliveEnabled) connection.enableKeepAlive();
+    this.log.info(`Upgraded to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
+  }
+
   private wireUpEvents(): void {
-    if (this.wired) return;
+    if (this.wiredConnection === this.webSocketConnection) return;
 
     this.webSocketConnection.on('disconnected', (reason: string) => {
       this.log.warn(`Disconnected: ${reason}`);
@@ -689,7 +773,7 @@ class LoxoneClient extends EventEmitter {
       this.filterAndLogAndEmitEvents(eventTable);
     });
 
-    this.wired = true;
+    this.wiredConnection = this.webSocketConnection;
   }
 
   private filterAndLogAndEmitEvents(eventTable: LoxoneEvent[]): void {
@@ -792,6 +876,8 @@ class LoxoneClient extends EventEmitter {
     if (dataJson.httpsStatus) {
       this.isGen2 = true;
     }
+    this.isLocal = typeof dataJson.local === 'boolean' ? dataJson.local : undefined;
+    this.serialNr = typeof dataJson.snr === 'string' ? dataJson.snr : undefined;
   }
 
   private ensureReadyState(errorReason: string): void {

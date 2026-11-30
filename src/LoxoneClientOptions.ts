@@ -40,6 +40,11 @@ class LoxoneClientOptions {
    * When omitted, users requiring a login code can only authenticate with an existing token
    */
   public mfaCodeProvider: LoxoneMfaCodeProvider | undefined;
+  /**
+   * Whether to switch to the Miniserver's local address after connecting remotely, e.g. via Remote Connect, defaults
+   * to false, which only uses the supplied address
+   */
+  public preferLocal: boolean;
 
   constructor(options: Partial<LoxoneClientOptions> = {}) {
     this.logLevel = options.logLevel ?? LogLevel.INFO;
@@ -56,6 +61,7 @@ class LoxoneClientOptions {
     this.tokenPersistenceEnabled = options.tokenPersistenceEnabled ?? false;
     this.tokenPersistencePath = options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api');
     this.mfaCodeProvider = options.mfaCodeProvider;
+    this.preferLocal = options.preferLocal ?? false;
   }
 }
 

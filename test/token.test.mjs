@@ -590,7 +590,7 @@ void test('consoleMfaCodeProvider prompts until a valid login code is entered', 
 
 void test('a response is matched to its command when the Miniserver drops the query string', async () => {
   const command = 'jdev/sys/getjwt/hash/user/2/uuid/info?otp=abc';
-  const connection = new WebSocketConnection(undefined, Reflect.get(createClient(''), 'log'), 1000, false);
+  const connection = new WebSocketConnection(Reflect.get(createClient(''), 'log'), 1000, false);
   Reflect.set(connection, 'ws', { readyState: 1, send: () => null });
   const pendingResponse = connection.sendUnencryptedTextCommand(command);
 
@@ -598,4 +598,68 @@ void test('a response is matched to its command when the Miniserver drops the qu
   const control = 'jdev/sys/getjwt/hash/user/2/uuid/info';
   connection.handleMessage(Buffer.from(JSON.stringify({ LL: { control, value: { token: 'jwt' }, code: '200' } })), false);
   assert.equal((await pendingResponse).value.token, 'jwt');
+});
+
+// Connects a preferLocal client remotely, answering the structure file with `msInfo`; `connectLocal` handles the local connection
+async function connectPreferLocal(t, { apiKey, msInfo, connectLocal = async () => Promise.resolve() }) {
+  const { connect } = mockConnect(t, (cmd) =>
+    cmd.startsWith('authwithtoken') ? response(200, { validUntil: validUntil(86400) }) : response(200, { token: 'jwt', validUntil: validUntil(86400) }),
+  );
+  connect.mock.mockImplementation(async function (url, timeout) {
+    if (connect.mock.callCount() > 0) return connectLocal(url, timeout);
+    this.emit('connected');
+    return Promise.resolve();
+  });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Promise.resolve(Response.json({ LL: { Code: '200', value: JSON.stringify({ version: '17.3.1.2', ...apiKey }).replaceAll('"', "'") } })),
+  );
+  const file = t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data: { msInfo } }));
+  const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocal: true });
+  t.after(() => client.auth.tokenHandler.clearScheduledRefresh());
+  const remote = { connection: Reflect.get(client, 'webSocketConnection'), auth: client.auth };
+  const info = t.mock.method(Reflect.get(client, 'log'), 'info');
+  const warn = t.mock.method(Reflect.get(client, 'log'), 'warn');
+  await client.connect();
+  const logs = (mock) => mock.mock.calls.map((call) => call.arguments[0]);
+  return { client, connect, file, remote, info: logs(info), warn: logs(warn) };
+}
+
+void test('preferLocal upgrades a remote connection to the local address with the current token', async (t) => {
+  const msInfo = { localUrl: '192.168.1.47', serialNr: '504F94123456' };
+  const { client, connect, remote, info } = await connectPreferLocal(t, { apiKey: { local: false, httpsStatus: 1 }, msInfo });
+
+  assert.equal(client.state, LoxoneClientState.ready);
+  assert.equal(connect.mock.callCount(), 2);
+  const [url, timeout] = connect.mock.calls[1].arguments;
+  assert.equal(url.origin, 'https://192-168-1-47.504f94123456.dyndns.loxonecloud.com');
+  assert.ok(timeout > 0);
+  const local = Reflect.get(client, 'webSocketConnection');
+  assert.equal(local, connect.mock.calls[1].this);
+  assert.notEqual(local, remote.connection);
+  assert.notEqual(client.auth, remote.auth);
+  assert.equal(client.auth.tokenHandler.token, 'jwt');
+  // the remote connection is closed without triggering a reconnect, events now come from the local one
+  assert.equal(remote.connection.listenerCount('disconnected'), 0);
+  assert.ok(local.listenerCount('disconnected') > 0);
+  assert.ok(info.some((message) => message.startsWith('Upgraded to local connection https://192-168-1-47.')));
+});
+
+void test('preferLocal stays on the remote connection when the local one fails', async (t) => {
+  const { client, connect, remote, warn } = await connectPreferLocal(t, {
+    apiKey: { local: false },
+    msInfo: { localUrl: '192.168.1.47:8080' },
+    connectLocal: async () => Promise.reject(new Error('Opening handshake has timed out')),
+  });
+
+  assert.equal(client.state, LoxoneClientState.ready);
+  assert.equal(connect.mock.calls[1].arguments[0].origin, 'http://192.168.1.47:8080');
+  assert.equal(Reflect.get(client, 'webSocketConnection'), remote.connection);
+  assert.equal(client.auth, remote.auth);
+  assert.ok(warn.some((message) => message.startsWith('Local connection to http://192.168.1.47:8080 not successful, staying on http://localhost')));
+});
+
+void test('preferLocal keeps a local connection', async (t) => {
+  const { connect, file } = await connectPreferLocal(t, { apiKey: { local: true }, msInfo: { localUrl: '192.168.1.47' } });
+  assert.equal(connect.mock.callCount(), 1);
+  assert.equal(file.mock.callCount(), 0);
 });

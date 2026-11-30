@@ -3,6 +3,7 @@ import dns from 'node:dns/promises';
 import { test } from 'node:test';
 
 import { cloudDnsLookup, ipFromCloudDnsHostname } from '../dist/Utils/CloudDnsLookup.js';
+import { buildLocalUrl, isLocalUrl } from '../dist/Utils/LocalAddress.js';
 
 const lookupResult = async (lookup, options) =>
   new Promise((resolve, reject) => {
@@ -41,4 +42,30 @@ void test('cloudDnsLookup keeps regular DNS when it is not needed', async (t) =>
   assert.equal(await cloudDnsLookup(new URL('http://192-168-1-47.504F94123456.dyndns.loxonecloud.com/')), undefined);
   assert.equal(await cloudDnsLookup(new URL('https://miniserver.example.com/')), undefined);
   assert.equal(dnsLookup.mock.callCount(), 1);
+});
+
+void test('isLocalUrl treats public IP addresses as remote', () => {
+  for (const url of [
+    'http://192.168.1.47',
+    'http://10.0.0.2:8080',
+    'http://[fd00::1]',
+    'http://127.0.0.1',
+    'http://miniserver',
+    'https://192-168-1-47.504F94123456.dyndns.loxonecloud.com',
+  ]) {
+    assert.equal(isLocalUrl(new URL(url)), true, url);
+  }
+  for (const url of ['http://203.0.113.10', 'http://[2001:db8::1]', 'https://2001-db8-1c16-d74a--1.504F94123456.dyndns.loxonecloud.com:37189']) {
+    assert.equal(isLocalUrl(new URL(url)), false, url);
+  }
+});
+
+void test('buildLocalUrl uses the CloudDNS hostname for https', () => {
+  assert.equal(buildLocalUrl('192.168.1.47', false)?.href, 'http://192.168.1.47/');
+  assert.equal(buildLocalUrl('192.168.1.47:8080', false, '504F94123456')?.href, 'http://192.168.1.47:8080/');
+  assert.equal(buildLocalUrl('192.168.1.47', true, '50:4F:94:12:34:56')?.href, 'https://192-168-1-47.504f94123456.dyndns.loxonecloud.com/');
+  assert.equal(buildLocalUrl('192.168.1.47:8443', true, '504F94123456')?.href, 'https://192-168-1-47.504f94123456.dyndns.loxonecloud.com:8443/');
+  assert.equal(buildLocalUrl('[fd00::1]', true, '504F94123456')?.href, 'https://fd00--1.504f94123456.dyndns.loxonecloud.com/');
+  assert.equal(buildLocalUrl('miniserver', true, '504F94123456')?.href, 'https://miniserver/');
+  assert.equal(buildLocalUrl('bad host', true), undefined);
 });

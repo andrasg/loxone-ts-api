@@ -15,6 +15,28 @@ privateRanges.addSubnet('169.254.0.0', 16, 'ipv4');
 privateRanges.addSubnet('fc00::', 7, 'ipv6');
 
 /**
+ * Checks whether an IP address is in a private range: 10/8, 172.16/12, 192.168/16, 169.254/16 or fc00::/7
+ * @param {string} address IP address
+ * @returns {boolean} true for a private IP address, false for public ones and anything that is not an IP address
+ */
+export function isPrivateIp(address: string): boolean {
+  const family = isIP(address);
+  if (family === 0) return false;
+  return privateRanges.check(address, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+/**
+ * Builds the Loxone CloudDNS hostname of an IP address, which the Miniserver's certificate is valid for,
+ * e.g. 192-168-1-47.{snr}.dyndns.loxonecloud.com
+ * @param {string} address IP address
+ * @param {string} serialNr Miniserver serial number, with or without colons
+ * @returns {string} the CloudDNS hostname
+ */
+export function cloudDnsHostname(address: string, serialNr: string): string {
+  return `${address.replaceAll(/[.:]/g, '-')}.${serialNr.replaceAll(':', '').toUpperCase()}${CLOUD_DNS_SUFFIX}`;
+}
+
+/**
  * Extracts the IP address encoded in the first label of a Loxone CloudDNS hostname,
  * e.g. 192-168-1-47.{snr}.dyndns.loxonecloud.com or 2001-db8-1c16-d74a--1.{snr}.dyndns.loxonecloud.com.
  * @param {string} hostname CloudDNS hostname
@@ -48,8 +70,8 @@ export async function cloudDnsLookup(url: URL, log?: AnsiLogger): Promise<Lookup
   } catch (error: unknown) {
     const address = ipFromCloudDnsHostname(hostname);
     if (!address) return undefined;
+    if (!isPrivateIp(address)) return undefined;
     const family = isIP(address);
-    if (!privateRanges.check(address, family === 6 ? 'ipv6' : 'ipv4')) return undefined;
     log?.info(`Could not resolve ${hostname} (${error instanceof Error && 'code' in error ? String(error.code) : 'error'}), connecting to ${address} directly`);
     return (_hostname, options, callback) => {
       if (options.all) callback(null, [{ address, family }]);
