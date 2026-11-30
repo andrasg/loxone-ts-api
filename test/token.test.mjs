@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
@@ -568,7 +569,8 @@ void test('consoleMfaCodeProvider prompts until a valid login code is entered', 
   const input = new PassThrough();
   const output = new PassThrough();
   let written = '';
-  output.on('data', (chunk) => (written += chunk));
+  // colors are forced with FORCE_COLOR
+  output.on('data', (chunk) => (written += stripVTControlCharacters(chunk.toString())));
   const request = { length: 6, to: 'a***@example.com', expiresAt: new Date(Date.now() + 60_000), attemptsLeft: 2, log: () => null };
   const provider = consoleMfaCodeProvider({ input, output });
 
