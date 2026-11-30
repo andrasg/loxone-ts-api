@@ -1,4 +1,4 @@
-import { createDecipheriv, createHash, createHmac, constants, privateDecrypt, randomBytes } from 'node:crypto';
+import { createDecipheriv, createHash, createHmac, constants, privateDecrypt, randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -83,7 +83,7 @@ export class FakeNetwork {
     const { endpoint, target } = await this.route(url, lookup);
     call.endpoint = endpoint;
     if (!target) throw new TypeError('fetch failed', { cause: unreachable(endpoint) });
-    return target.miniserver.handleHttp(url, target);
+    return target.miniserver.handleHttp(url, endpoint, target);
   }
 
   openWebSocket(url, protocol, { lookup } = {}) {
@@ -178,16 +178,30 @@ export class FakeMiniserver {
     return this.sessions.filter((session) => session.socket.readyState === FakeWebSocket.OPEN);
   }
 
-  handleHttp(url, { local }) {
+  // answers like Miniservers on 17.3: Gen.1 omits httpsStatus, the address is only reported to local clients
+  handleHttp(url, endpoint, { local }) {
+    const json = { 'Content-Type': 'application/json' };
     switch (url.pathname) {
       case '/jdev/cfg/apiKey': {
-        const value = { snr: this.serialNr, version: this.version, local, httpsStatus: this.gen2 ? 1 : 0 };
-        return Response.json({ LL: { control: 'dev/cfg/apiKey', value: JSON.stringify(value).replaceAll('"', "'"), Code: '200' } });
+        const value = {
+          snr: this.serialNr.match(/../g).join(':'),
+          version: this.version,
+          key: Buffer.from(randomBytes(20).toString('hex').toUpperCase()).toString('hex'),
+          isInTrust: false,
+          local,
+          ...(local && { address: endpoint.slice(0, endpoint.lastIndexOf(':')) }),
+          ...(this.gen2 && { certTLD: 'com', httpsStatus: 1 }),
+        };
+        return new Response(JSON.stringify({ LL: { control: 'dev/cfg/apiKey', value: JSON.stringify(value).replaceAll('"', "'"), Code: '200' } }), { headers: json });
       }
       case '/jdev/sys/getcertificate':
-        return new Response(certificate);
+        // the Miniserver sends its chain as PEM, labelled as JSON, with its own certificate last
+        return new Response(certificate, { headers: json });
       default:
-        return new Response('Not found', { status: 404 });
+        return new Response('<html><head><title>error</title></head><body><errorcode>401</errorcode> <errordetail>Unauthorized</errordetail></body></html>', {
+          status: 401,
+          headers: { 'Content-Type': 'text/html', 'WWW-Authenticate': 'Basic realm="jdev/sys"' },
+        });
     }
   }
 
@@ -199,14 +213,15 @@ export class FakeMiniserver {
 
   handleCommand(session, command) {
     const { socket } = session;
-    const reply = (control, code, value = {}) => socket.receive(0, JSON.stringify({ LL: { control: control.replace(/^j/, ''), value, Code: String(code) } }));
+    // the command is echoed as sent, unauthenticated commands are answered with 400
+    const reply = (control, code, value) => socket.receive(0, JSON.stringify({ LL: { control, value, Code: String(code) } }));
+    const badRequest = () => reply(command, 400, 'Bad request');
 
-    if (command === 'keepalive') return socket.receive(6);
     if (command.startsWith('jdev/sys/keyexchange/')) {
       const payload = privateDecrypt({ key: privateKey, padding: constants.RSA_PKCS1_PADDING }, Buffer.from(command.slice(21), 'base64')).toString();
       const [key, iv] = payload.split(':').map((hex) => Buffer.from(hex, 'hex'));
       session.aes = { key, iv };
-      return reply(command, 200);
+      return reply(command, 200, randomBytes(80).toString('base64'));
     }
     if (command.startsWith('jdev/sys/enc/')) {
       const encrypted = decodeURIComponent(command.slice(13));
@@ -217,14 +232,13 @@ export class FakeMiniserver {
       const inner = plain.replace(/^salt\/[^/]+\//, '').replace(/^nextSalt\/[^/]+\/[^/]+\//, '');
       session.commands.push(inner);
       const [code, value] = this.handleEncrypted(session, inner);
-      return reply(`jdev/sys/enc/${encrypted}`, code, value);
+      // answers to encrypted commands echo the decrypted command, with a lowercase code
+      return socket.receive(0, JSON.stringify({ LL: { control: inner, code: String(code), value } }));
     }
     session.commands.push(command);
-    if (command === 'data/LoxAPP3.json') {
-      if (!session.authenticatedWith) return reply(command, 401);
-      return socket.receive(1, JSON.stringify(this.structureFile));
-    }
-    if (!session.authenticatedWith) return reply(command, 401);
+    if (!session.authenticatedWith) return badRequest();
+    if (command === 'keepalive') return socket.receive(6);
+    if (command === 'data/LoxAPP3.json') return socket.receive(1, JSON.stringify(this.structureFile));
     return reply(command, 200, '1');
   }
 
@@ -232,10 +246,11 @@ export class FakeMiniserver {
     const [, , action, ...args] = command.split('/');
     const tokenResponse = (token) => ({ ...(token && { token }), validUntil: Math.floor((Date.now() - epoch2009) / 1000) + 3600, tokenRights: 4, unsecurePass: false });
     switch (command.startsWith('authwithtoken/') ? 'authwithtoken' : action) {
+      // also answered for unknown users, getjwt fails for them
       case 'getkey2': {
-        if (!(args[0] in this.users)) return [404, {}];
-        session.userKey = randomBytes(20);
-        session.salt = randomBytes(16).toString('hex');
+        // the key is the hex encoding of an ASCII hex string, which is used as is for the HMAC
+        session.userKey = Buffer.from(randomBytes(20).toString('hex').toUpperCase());
+        session.salt = Buffer.from(randomUUID()).toString('hex');
         return [200, { key: session.userKey.toString('hex'), salt: session.salt, hashAlg: 'SHA256' }];
       }
       case 'getjwt': {
