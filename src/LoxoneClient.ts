@@ -168,16 +168,19 @@ class LoxoneClient extends EventEmitter {
       let codeExpiresAt: Date | undefined;
       for (;;) {
         await this.webSocketConnection.connect(this.baseUrl);
-        this.log.info('Connected');
-        this.setState(LoxoneClientState.connected);
-
-        this.setState(LoxoneClientState.authenticating);
+        // the connection sending the login code keeps the waitingForMfaCode state
+        if (otpCode !== undefined) {
+          this.log.info('Connected to send the login code');
+        } else {
+          this.log.info('Connected');
+          this.setState(LoxoneClientState.connected);
+          this.setState(LoxoneClientState.authenticating);
+        }
         try {
           await this.auth.authenticate(this.baseUrl, existingToken, otpCode);
           break;
         } catch (error: unknown) {
           ({ otpCode, codeExpiresAt } = await this.requestLoginCode(error, codeExpiresAt));
-          this.setState(LoxoneClientState.connecting);
         }
       }
       this.setState(LoxoneClientState.authenticated);

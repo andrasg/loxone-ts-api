@@ -394,7 +394,10 @@ function mockConnect(t, handler) {
     this.publicKey = publicKey;
     return Promise.resolve();
   });
-  const connect = t.mock.method(WebSocketConnection.prototype, 'connect', async () => Promise.resolve());
+  const connect = t.mock.method(WebSocketConnection.prototype, 'connect', async function () {
+    this.emit('connected');
+    return Promise.resolve();
+  });
   t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedTextCommand', async (cmd) => Promise.resolve(response(200, '', undefined, cmd)));
   const send = mockMiniserver(t, handler);
   return { connect, send };
@@ -428,21 +431,20 @@ void test('connect acquires the token with the login code on a new connection', 
   });
   const states = [];
   client.on('stateChanged', (state) => states.push(state));
-  const disconnects = [];
-  client.on('disconnected', (reason) => disconnects.push(reason));
+  const events = [];
+  for (const event of ['connected', 'disconnected', 'authenticated', 'ready']) client.on(event, () => events.push(event));
 
   await client.connect();
   assert.equal(client.state, LoxoneClientState.ready);
   assert.equal(client.auth.tokenHandler.token, 'jwt');
-  // closing the connection to send the login code on a new one is not a disconnect
-  assert.deepEqual(disconnects, []);
-  assert.ok(!states.includes(LoxoneClientState.disconnected));
+  // sending the login code on a new connection is part of authenticating
+  assert.deepEqual(states, ['connecting', 'connected', 'authenticating', 'waitingForMfaCode', 'authenticated', 'ready']);
+  assert.deepEqual(events, ['connected', 'connected', 'connected', 'authenticated', 'ready']);
   assert.equal(connect.mock.callCount(), 3);
   const commands = send.mock.calls.map((call) => call.arguments[0]);
   assert.doesNotMatch(commands[0], /\?otp=/);
   assert.ok(commands[1].endsWith(`?otp=${otpHashOf('111111')}`));
   assert.ok(commands[2].endsWith(`?otp=${otpHashOf('123456')}`));
-  assert.ok(states.includes(LoxoneClientState.waitingForMfaCode));
 
   assert.equal(requests[0].to, 'a***@example.com');
   assert.equal(requests[0].length, 6);
