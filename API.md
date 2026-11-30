@@ -15,22 +15,22 @@ Key entrypoint to the module.
 
 ### Parameters
 
-| parameter                             | description                                                                                                                                              |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| address                               | IP address, hostname, URL or MAC address of the Loxone Miniserver                                                                                        |
-| username                              | username to use                                                                                                                                          |
-| password                              | password for the user                                                                                                                                    |
-| clientOptions.autoReconnectEnabled    | optional parameter to override the default behavior of automatically reconnecting on failure/disconnection                                               |
-| clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                                    |
-| clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                                      |
-| clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                                                |
-| clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                                     |
-| clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication                              |
-| clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)                                           |
-| clientOptions.tokenPersistenceEnabled | optional parameter to persist the token on disk and reuse it across connections, defaults to `false`                                                     |
-| clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory                               |
-| clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](README.md#multi-factor-authentication)         |
-| clientOptions.preferLocal             | optional parameter to switch to the Miniserver's local address after connecting remotely, see [Local connection](#local-connection), defaults to `false` |
+| parameter                             | description                                                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| address                               | IP address, hostname, URL or MAC address of the Loxone Miniserver                                                                                                                    |
+| username                              | username to use                                                                                                                                                                      |
+| password                              | password for the user                                                                                                                                                                |
+| clientOptions.autoReconnectEnabled    | optional parameter to override the default behavior of automatically reconnecting on failure/disconnection                                                                           |
+| clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                                                                |
+| clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                                                                  |
+| clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                                                                            |
+| clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                                                                 |
+| clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication                                                          |
+| clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)                                                                       |
+| clientOptions.tokenPersistenceEnabled | optional parameter to persist the token on disk and reuse it across connections, defaults to `false`                                                                                 |
+| clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory                                                           |
+| clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](README.md#multi-factor-authentication)                                     |
+| clientOptions.preferLocalConnection   | optional parameter to switch to the Miniserver's local address after connecting remotely, see [Switching to the local address](#switching-to-the-local-address), defaults to `false` |
 
 Instantiating a `LoxoneClient` instance does not trigger any network communication.
 
@@ -38,9 +38,37 @@ To connect locally with TLS, pass the Loxone CloudDNS hostname of the local addr
 
 ### Local connection
 
-An IP address or hostname without a scheme is connected to via http. To use https, pass a URL.
+An IP address or hostname without a scheme is connected to via http, append the port if it is not 80, e.g. `192.168.1.47:8080`. To use https, pass a URL.
 
-With `clientOptions.preferLocal`, `connect()` switches to the local address after connecting remotely. A connection is local when the Miniserver reports the client in its subnet (`local` in `jdev/cfg/apiKey`). Otherwise it is remote when the URL does not point to a private IP address, e.g. a Remote Connect URL resolved from a serial number. The IP address is taken from the URL, from a CloudDNS hostname, or from DNS for other hostnames, and a hostname that does not resolve counts as remote. This way a private address reached from another subnet, e.g. via VPN, is not switched away from, although the Miniserver reports `local` as `false`. `connect()` then reads `msInfo.localUrl` from the structure file. It opens a new connection to that address and authenticates with the current token. A Gen.2 Miniserver is connected to via https, using the CloudDNS hostname of the local IP address and the port in `localUrl`. On success the remote connection is closed and "Upgraded to local connection" is logged. Otherwise the client stays on the remote connection and logs a warning. Reconnects start over from the configured address.
+#### Switching to the local address
+
+Set `clientOptions.preferLocalConnection` to have `connect()` switch to the Miniserver's local address when it connected remotely, e.g. via Remote Connect, CloudDNS or a public hostname. Commands, events and the token then go through the local network.
+
+```ts
+const client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass', { preferLocalConnection: true });
+await client.connect();
+```
+
+After authenticating and enabling keepalive, `connect()`:
+
+1. Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (`local` in `jdev/cfg/apiKey`). Otherwise the address the client connected to decides: it is remote unless it is a private IP address (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7) or a loopback address. The IP address is taken from the URL, from a CloudDNS hostname such as `192-168-1-47.{snr}.dyndns.loxonecloud.com`, or from DNS for other hostnames. A hostname that does not resolve counts as remote. As the Miniserver also reports `local` as `false` for clients in another subnet, e.g. via VPN, a private address is never switched away from.
+1. Downloads the structure file, available as `client.structureFile` afterwards, and reads the local address from `msInfo.localUrl`.
+1. Opens a new connection to the local address and authenticates with the current token, without needing the password or a login code. A Gen.1 Miniserver is connected to via http. A Gen.2 Miniserver is connected to via https, using the CloudDNS hostname of the local IP address, which its certificate is valid for, and the port in `localUrl`. The connection has 5 seconds to open.
+1. On success, closes the remote connection and continues on the local one. Otherwise stays on the remote connection.
+
+The client stays in the `authenticated` state meanwhile and emits `ready` once done, the remote connection is closed without emitting `disconnected`. A reconnect starts over from the configured address and switches again.
+
+The outcome is logged:
+
+| message                                                                     | level | meaning                                                                   |
+| --------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------- |
+| `Connection is already local, staying on {url}`                             | info  | the connection is local, nothing to do                                    |
+| `No local address available, staying on {url}`                              | info  | the structure file has no `msInfo.localUrl`, or it is the current address |
+| `Could not get the local address, staying on {url}: {reason}`               | warn  | the structure file could not be downloaded                                |
+| `Switched to local connection {local} from {remote}`                        | info  | the client switched to the local address                                  |
+| `Local connection to {local} not successful, staying on {remote}: {reason}` | warn  | the local address could not be connected to or authenticated with         |
+
+Connecting to the local address can fail when the client is not in the Miniserver's network, a firewall blocks it, or, on a Gen.2 Miniserver, `msInfo.localUrl` contains an http port that does not serve https.
 
 ## `LoxoneClient.connect()`
 
@@ -53,7 +81,7 @@ Goes through the following sequence
 1. Connects the WebSocket connection
 1. Performs key exchange and authentication, and schedules automatic token refresh
 1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`)
-1. Switches to the local address if `clientOptions.preferLocal` is set and the connection is remote, see [Local connection](#local-connection)
+1. Switches to the local address if `clientOptions.preferLocalConnection` is set and the connection is remote, see [Switching to the local address](#switching-to-the-local-address)
 
 ### Parameters
 
@@ -299,15 +327,3 @@ Refreshes the active token if it is still valid. If not, attempts to acquire a n
 ```ts
 async refreshToken()
 ```
-
-## `LoxoneClient.getIp()`
-
-Gets the IP address of the Miniserver in its local network by sending `jdev/cfg/ip`. Useful to find the local address when connected via Remote Connect.
-
-### Parameters
-
-```ts
-async getIp(): Promise<string>
-```
-
-Rejects if the client is not ready or the Miniserver refuses the request, e.g. because the user lacks the required rights.

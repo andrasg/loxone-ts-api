@@ -13,6 +13,7 @@ Tested on Gen.1 and Gen.2 Miniservers, including support for Remote Connect.
   - Supports automatic reconnect
   - Automatically maintains connection upon disconnect or error
   - Supports determining Miniserver address via Loxone RemoteConnect
+  - Optionally switches from a remote to the local connection
 - Event emitting
   - emits events on key connection events
   - emits events for message received
@@ -45,6 +46,14 @@ path and state name, and returns the matching objects. See `LoxoneClient.find()`
 ### Watchlist
 
 By default the client will emit all events received via websocket. You can add status UUIDs to the watchlist by calling `LoxoneClient.addUuidToWatchList(uuid)`. Upon adding items to the watchlist, the client will only log and emit events received for statuses associated with the watched UUIDs.
+
+### Local connection
+
+With `preferLocalConnection: true`, a client connecting remotely, e.g. via its serial number, switches to the Miniserver's local address once authenticated, using the current token. If the local address cannot be reached, it stays on the remote connection. See [Switching to the local address](API.md#switching-to-the-local-address) for details.
+
+```ts
+const client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass', { preferLocalConnection: true });
+```
 
 ### Error handling
 

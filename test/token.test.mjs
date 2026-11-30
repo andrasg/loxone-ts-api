@@ -600,7 +600,7 @@ void test('a response is matched to its command when the Miniserver drops the qu
   assert.equal((await pendingResponse).value.token, 'jwt');
 });
 
-// Connects a preferLocal client remotely, answering the structure file with `msInfo`; `connectLocal` handles the local connection
+// Connects a preferLocalConnection client remotely, answering the structure file with `msInfo`; `connectLocal` handles the local connection
 async function connectPreferLocal(t, { address = '203.0.113.10', apiKey, msInfo, connectLocal = async () => Promise.resolve() }) {
   const { connect } = mockConnect(t, (cmd) =>
     cmd.startsWith('authwithtoken') ? response(200, { validUntil: validUntil(86400) }) : response(200, { token: 'jwt', validUntil: validUntil(86400) }),
@@ -614,7 +614,7 @@ async function connectPreferLocal(t, { address = '203.0.113.10', apiKey, msInfo,
     Promise.resolve(Response.json({ LL: { Code: '200', value: JSON.stringify({ version: '17.3.1.2', ...apiKey }).replaceAll('"', "'") } })),
   );
   const file = t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data: { msInfo } }));
-  const client = new LoxoneClient(address, 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocal: true });
+  const client = new LoxoneClient(address, 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocalConnection: true });
   t.after(() => client.auth.tokenHandler.clearScheduledRefresh());
   const remote = { connection: Reflect.get(client, 'webSocketConnection'), auth: client.auth };
   const info = t.mock.method(Reflect.get(client, 'log'), 'info');
@@ -624,7 +624,7 @@ async function connectPreferLocal(t, { address = '203.0.113.10', apiKey, msInfo,
   return { client, connect, file, remote, info: logs(info), warn: logs(warn) };
 }
 
-void test('preferLocal upgrades a remote connection to the local address with the current token', async (t) => {
+void test('preferLocalConnection upgrades a remote connection to the local address with the current token', async (t) => {
   const msInfo = { localUrl: '192.168.1.47', serialNr: '504F94123456' };
   const { client, connect, remote, info } = await connectPreferLocal(t, { apiKey: { local: false, httpsStatus: 1 }, msInfo });
 
@@ -641,10 +641,10 @@ void test('preferLocal upgrades a remote connection to the local address with th
   // the remote connection is closed without triggering a reconnect, events now come from the local one
   assert.equal(remote.connection.listenerCount('disconnected'), 0);
   assert.ok(local.listenerCount('disconnected') > 0);
-  assert.ok(info.some((message) => message.startsWith('Upgraded to local connection https://192-168-1-47.')));
+  assert.ok(info.some((message) => message.startsWith('Switched to local connection https://192-168-1-47.')));
 });
 
-void test('preferLocal stays on the remote connection when the local one fails', async (t) => {
+void test('preferLocalConnection stays on the remote connection when the local one fails', async (t) => {
   const { client, connect, remote, warn } = await connectPreferLocal(t, {
     apiKey: { local: false },
     msInfo: { localUrl: '192.168.1.47:8080' },
@@ -658,7 +658,7 @@ void test('preferLocal stays on the remote connection when the local one fails',
   assert.ok(warn.some((message) => message.startsWith('Local connection to http://192.168.1.47:8080 not successful, staying on http://203.0.113.10')));
 });
 
-void test('preferLocal keeps a local connection', async (t) => {
+void test('preferLocalConnection keeps a local connection', async (t) => {
   for (const [address, apiKey] of [
     // the Miniserver reports the client in its subnet
     ['203.0.113.10', { local: true }],

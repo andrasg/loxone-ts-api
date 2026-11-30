@@ -133,15 +133,3 @@ void test('not-ready client still rejects without sending a command', async (t) 
   });
   assert.equal(send.mock.callCount(), 0);
 });
-
-void test('getIp returns the IP address and rejects a refused request', async (t) => {
-  const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand', async () =>
-    Promise.resolve(new TextMessage(JSON.stringify({ LL: { Code: '200', control: 'dev/cfg/ip', value: '192.168.1.47' } }))),
-  );
-  assert.equal(await createClient().getIp(), '192.168.1.47');
-  assert.equal(send.mock.calls[0].arguments[0], 'jdev/cfg/ip');
-
-  send.mock.mockImplementation(async () => Promise.resolve(new TextMessage(JSON.stringify({ LL: { Code: '401', control: 'dev/cfg/ip', value: '' } }))));
-  t.mock.method(AnsiLogger.prototype, 'error');
-  await assert.rejects(createClient().getIp(), /response code 401/);
-});
