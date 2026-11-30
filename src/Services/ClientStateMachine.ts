@@ -1,5 +1,6 @@
 import { type AnsiLogger, nf, YELLOW } from 'node-ansi-logger';
 
+import { LoxoneStateError } from '../Errors/LoxoneStateError.js';
 import LoxoneClientState from '../LoxoneClientState.js';
 
 /**
@@ -47,9 +48,10 @@ class ClientStateMachine {
    * Throws if the current state is none of the allowed states
    * @param {LoxoneClientState[]} allowed The allowed states
    * @param {string} reason The reason included in the error
+   * @throws {LoxoneStateError} if the current state is none of the allowed states
    */
   require(allowed: LoxoneClientState[], reason: string): void {
-    if (!this.is(...allowed)) throw new Error(`Client is not in an expected state - ${reason}`);
+    if (!this.is(...allowed)) throw new LoxoneStateError(`Client is not in an expected state - ${reason}`, this._current);
   }
 }
 

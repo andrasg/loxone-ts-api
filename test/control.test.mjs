@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { AnsiLogger, LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient, LoxoneControlError } from '../dist/index.js';
+import { LoxoneClient, LoxoneControlError, LoxoneError, LoxoneStateError, LoxoneTimeoutError } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
 import TextMessage from '../dist/WebSocketMessages/TextMessage.js';
@@ -126,10 +126,29 @@ void test('not-ready client still rejects without sending a command', async (t) 
   const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand');
 
   await assert.rejects(createClient(false).control(uuid, 'on'), (error) => {
-    assert.ok(error instanceof Error);
-    assert.ok(error.cause instanceof Error);
-    assert.match(error.cause.message, /Not connected and authenticated/);
+    assert.ok(error instanceof LoxoneStateError);
+    assert.ok(error instanceof LoxoneError);
+    assert.equal(error.state, LoxoneClientState.disconnected);
+    assert.match(error.message, /Not connected and authenticated/);
     return true;
   });
   assert.equal(send.mock.callCount(), 0);
+});
+
+void test('a command timeout rejects with LoxoneTimeoutError as is, other errors are wrapped', async (t) => {
+  const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand', async () => Promise.reject(new LoxoneTimeoutError(command, 1234)));
+  await assert.rejects(createClient().control(uuid, 'on'), (error) => {
+    assert.ok(error instanceof LoxoneTimeoutError);
+    assert.equal(error.command, command);
+    assert.equal(error.timeoutMs, 1234);
+    return true;
+  });
+
+  const cause = new Error('socket closed');
+  send.mock.mockImplementation(async () => Promise.reject(cause));
+  await assert.rejects(createClient().control(uuid, 'on'), (error) => {
+    assert.ok(!(error instanceof LoxoneError));
+    assert.strictEqual(error.cause, cause);
+    return true;
+  });
 });

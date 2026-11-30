@@ -1,4 +1,5 @@
 import type TextMessage from '../WebSocketMessages/TextMessage.js';
+import { LoxoneError } from './LoxoneError.js';
 
 /**
  * Category of an authentication failure.
@@ -29,7 +30,7 @@ const CODE_REQUESTING_RESPONSES = new Set([460, 463, 464, 465]);
  * Errors that are not retryable stop auto-reconnect, as retrying would not help and repeated failed logins may get the
  * user blocked.
  */
-class LoxoneAuthError extends Error {
+class LoxoneAuthError extends LoxoneError {
   /** Response code returned by the Miniserver */
   readonly code: number | undefined;
   /** Reason returned by the Miniserver, e.g. "pwdChangeRequired" */

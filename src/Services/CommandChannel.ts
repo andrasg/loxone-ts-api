@@ -1,3 +1,4 @@
+import { LoxoneTimeoutError } from '../Errors/LoxoneTimeoutError.js';
 import type FileMessage from '../WebSocketMessages/FileMessage.js';
 import type ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
 import type TextMessage from '../WebSocketMessages/TextMessage.js';
@@ -59,7 +60,7 @@ class CommandChannel {
         reject,
         timer: setTimeout(() => {
           this.remove(entry);
-          reject(new Error(`No answer for command=${command} after ${timeoutMs}ms`));
+          reject(new LoxoneTimeoutError(command, timeoutMs));
         }, timeoutMs),
       };
       this.pending.push(entry);

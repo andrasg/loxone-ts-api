@@ -5,6 +5,8 @@ import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
 import { LoginCodeRequestAborted } from './Errors/LoginCodeRequestAborted.js';
 import { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
 import { LoxoneControlError } from './Errors/LoxoneControlError.js';
+import { LoxoneError } from './Errors/LoxoneError.js';
+import { LoxoneStateError } from './Errors/LoxoneStateError.js';
 import { UnsupportedFirmwareError } from './Errors/UnsupportedFirmwareError.js';
 import type LoxoneClientEvents from './LoxoneClientEvents.js';
 import { type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions } from './LoxoneClientOptions.js';
@@ -366,28 +368,24 @@ class LoxoneClient extends EventEmitter {
    */
   async control(uuid: string | UUID, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
-    return this.operation(
-      `${controlUuid}/${command} - Could not execute control command`,
-      async () => {
-        this.ensureReadyState('Not connected and authenticated, cannot send command');
-        if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
-          this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
-        }
+    return this.operation(`${controlUuid}/${command} - Could not execute control command`, async () => {
+      this.ensureReadyState('Not connected and authenticated, cannot send command');
+      if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
+        this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
+      }
 
-        const encrypted = !this.isGen2;
-        const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
-        const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeoutOverride);
-        if (response.code !== 200) {
-          const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
-          throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
-        }
-        if (response.value === '0') {
-          throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
-        }
-        return response;
-      },
-      (error) => error instanceof LoxoneControlError,
-    );
+      const encrypted = !this.isGen2;
+      const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
+      const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeoutOverride);
+      if (response.code !== 200) {
+        const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
+        throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
+      }
+      if (response.value === '0') {
+        throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
+      }
+      return response;
+    });
   }
 
   /**
@@ -405,7 +403,7 @@ class LoxoneClient extends EventEmitter {
       if (!this.structure.isLoaded) {
         if (!this.structureFile && this.state !== LoxoneClientState.ready) {
           if (this.autoReconnect.autoReconnectingInProgress || (this.state !== LoxoneClientState.disconnected && this.state !== LoxoneClientState.error)) {
-            throw new Error(`Cannot find while client is ${this.state}`);
+            throw new LoxoneStateError(`Cannot find while client is ${this.state}`, this.state);
           }
           // A one-shot lookup must not retry indefinitely on connection failure.
           this.autoReconnect.disableAutoReconnect();
@@ -419,6 +417,7 @@ class LoxoneClient extends EventEmitter {
       return this.structure.find(searchString);
     } catch (error: unknown) {
       this.log.error(`Could not find: ${describeError(error)}`, error);
+      if (error instanceof LoxoneError) throw error;
       throw new Error(`Could not find: ${describeError(error)}`, { cause: error });
     } finally {
       if (openedConnection) {
@@ -620,18 +619,18 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Runs a public operation, logging its error and rethrowing it as "<description>: <reason>" with the error as cause
+   * Runs a public operation, logging its error. Rethrows a LoxoneError as is, and other errors as
+   * "<description>: <reason>" with the error as cause
    * @param {string} description What failed, e.g. "Could not enable updates"
    * @param {() => Promise<T>} run The operation
-   * @param {(error: unknown) => boolean} [passThrough] (optional) whether to rethrow the error as is
    * @returns {Promise<T>} the result of the operation
    */
-  private async operation<T>(description: string, run: () => Promise<T>, passThrough?: (error: unknown) => boolean): Promise<T> {
+  private async operation<T>(description: string, run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error: unknown) {
       this.log.error(`${description}: ${describeError(error)}`, error);
-      if (passThrough?.(error)) throw error;
+      if (error instanceof LoxoneError) throw error;
       throw new Error(`${description}: ${describeError(error)}`, { cause: error });
     }
   }

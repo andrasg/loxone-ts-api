@@ -5,9 +5,12 @@ export type { default as LoxoneClientEvents } from './LoxoneClientEvents.js';
 export type { LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions } from './LoxoneClientOptions.js';
 export { default as LoxoneClientState } from './LoxoneClientState.js';
 
+export { LoxoneError } from './Errors/LoxoneError.js';
 export { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
 export type { LoxoneAuthErrorKind } from './Errors/LoxoneAuthError.js';
 export { LoxoneControlError } from './Errors/LoxoneControlError.js';
+export { LoxoneStateError } from './Errors/LoxoneStateError.js';
+export { LoxoneTimeoutError } from './Errors/LoxoneTimeoutError.js';
 export { UnsupportedFirmwareError } from './Errors/UnsupportedFirmwareError.js';
 
 export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
