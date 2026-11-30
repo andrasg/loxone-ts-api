@@ -25,7 +25,7 @@ function textOf(value: unknown, fallback: string): string {
 const CODE_REQUESTING_RESPONSES = new Set([460, 463, 464, 465]);
 
 /**
- * Thrown and emitted (via the "authentication_failed" event) when the Miniserver rejects authentication.
+ * Thrown and emitted (via the "authenticationFailed" event) when the Miniserver rejects authentication.
  * Errors that are not retryable stop auto-reconnect, as retrying would not help and repeated failed logins may get the
  * user blocked.
  */

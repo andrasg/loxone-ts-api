@@ -13,14 +13,14 @@ interface LoxoneClientEvents {
   authenticated: () => void;
   ready: () => void;
   error: (err: Error) => void;
-  authentication_failed: (err: LoxoneAuthError) => void;
-  text_message: (text: TextMessage) => void;
-  file_message: (file: FileMessage) => void;
+  authenticationFailed: (err: LoxoneAuthError) => void;
+  textMessage: (text: TextMessage) => void;
+  fileMessage: (file: FileMessage) => void;
   stateChanged: (newState: LoxoneClientState) => void;
-  event_value: (event: LoxoneValueEvent) => void;
-  event_text: (event: LoxoneTextEvent) => void;
-  event_daytimer: (event: LoxoneDayTimerEvent) => void;
-  event_weather: (event: LoxoneWeatherEvent) => void;
+  valueEvent: (event: LoxoneValueEvent) => void;
+  textEvent: (event: LoxoneTextEvent) => void;
+  dayTimerEvent: (event: LoxoneDayTimerEvent) => void;
+  weatherEvent: (event: LoxoneWeatherEvent) => void;
 }
 
 export default LoxoneClientEvents;

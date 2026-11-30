@@ -142,7 +142,7 @@ class WebSocketConnection extends EventEmitter {
         const textMessage = message.message;
         if (this.messageLog) this.log.info(`  Received text message: ${textMessage.toString()}`);
         if (!textMessage.control || !this.commands.resolve(textMessage.control, textMessage)) {
-          this.emit('text_message', textMessage);
+          this.emit('textMessage', textMessage);
         }
         break;
       }
@@ -152,20 +152,20 @@ class WebSocketConnection extends EventEmitter {
           if (this.messageLog) this.log.info(`  Received file message: ${fileMessage.toString()}`);
           return fileMessage;
         });
-        if (unrequested) this.emit('file_message', unrequested);
+        if (unrequested) this.emit('fileMessage', unrequested);
         break;
       }
-      case 'event_table_values':
-        this.emit('event_table_values', message.events);
+      case 'valueEvents':
+        this.emit('valueEvents', message.events);
         break;
-      case 'event_table_text':
-        this.emit('event_table_text', message.events);
+      case 'textEvents':
+        this.emit('textEvents', message.events);
         break;
-      case 'event_table_day_timer':
-        this.emit('event_table_day_timer', message.events);
+      case 'dayTimerEvents':
+        this.emit('dayTimerEvents', message.events);
         break;
-      case 'event_table_weather':
-        this.emit('event_table_weather', message.events);
+      case 'weatherEvents':
+        this.emit('weatherEvents', message.events);
         break;
       default:
         this.log.error(`Received unexpected message type ${message.messageType}`);

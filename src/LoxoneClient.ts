@@ -229,7 +229,7 @@ class LoxoneClient extends EventEmitter {
         return;
       }
       if (error instanceof LoxoneAuthError) {
-        this.emit('authentication_failed', error);
+        this.emit('authenticationFailed', error);
         if (!error.retryable) {
           this.log.error('Not reconnecting automatically, as retrying authentication would fail');
           this.autoReconnect.suspend();
@@ -570,13 +570,13 @@ class LoxoneClient extends EventEmitter {
     this.webSocketConnection.on('connected', () => this.emit('connected'));
     this.webSocketConnection.on('disconnected', (reason) => this.emit('disconnected', reason));
     this.webSocketConnection.on('error', (error) => this.emit('error', error));
-    this.webSocketConnection.on('text_message', (message) => this.emit('text_message', message));
-    this.webSocketConnection.on('file_message', (message) => this.emit('file_message', message));
+    this.webSocketConnection.on('textMessage', (message) => this.emit('textMessage', message));
+    this.webSocketConnection.on('fileMessage', (message) => this.emit('fileMessage', message));
 
-    this.webSocketConnection.on('event_table_values', (events) => this.events.dispatch(events, (event) => this.emit('event_value', event)));
-    this.webSocketConnection.on('event_table_text', (events) => this.events.dispatch(events, (event) => this.emit('event_text', event)));
-    this.webSocketConnection.on('event_table_day_timer', (events) => this.events.dispatch(events, (event) => this.emit('event_daytimer', event)));
-    this.webSocketConnection.on('event_table_weather', (events) => this.events.dispatch(events, (event) => this.emit('event_weather', event)));
+    this.webSocketConnection.on('valueEvents', (events) => this.events.dispatch(events, (event) => this.emit('valueEvent', event)));
+    this.webSocketConnection.on('textEvents', (events) => this.events.dispatch(events, (event) => this.emit('textEvent', event)));
+    this.webSocketConnection.on('dayTimerEvents', (events) => this.events.dispatch(events, (event) => this.emit('dayTimerEvent', event)));
+    this.webSocketConnection.on('weatherEvents', (events) => this.events.dispatch(events, (event) => this.emit('weatherEvent', event)));
 
     this.wiredConnection = this.webSocketConnection;
   }

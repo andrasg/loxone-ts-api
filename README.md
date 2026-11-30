@@ -92,7 +92,7 @@ const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
 
 ### Authentication errors
 
-When the Miniserver rejects authentication, `connect()` sets the state to `error` and emits an `authentication_failed` event with a `LoxoneAuthError`. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
+When the Miniserver rejects authentication, `connect()` sets the state to `error` and emits an `authenticationFailed` event with a `LoxoneAuthError`. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
 
 | kind                     | cause                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
@@ -107,7 +107,7 @@ Password changes are not supported by the client. Login codes are supported with
 Only `failed` errors are retried by auto-reconnect. For all other kinds auto-reconnect is paused until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
 
 ```ts
-client.on('authentication_failed', (error) => {
+client.on('authenticationFailed', (error) => {
   log.error(`${error.kind}: ${error.message}`);
 });
 ```
@@ -193,7 +193,7 @@ await client.connect(token);
 await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
 
 // subscribe to Loxone value updates
-client.on('event_value', (event) => {
+client.on('valueEvent', (event) => {
   log.info(`Received value event: ${event.uuid.stringValue}`);
   log.info(`  Room: ${event.state?.parentControl?.room?.name}`);
   log.info(`  Control: ${event.state?.parentControl?.name}`);

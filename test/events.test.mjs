@@ -53,7 +53,7 @@ function receiveEventTable(client, messageType, payload) {
 void test('emits day timer events', () => {
   const client = createClient();
   const events = [];
-  client.on('event_daytimer', (event) => events.push(event));
+  client.on('dayTimerEvent', (event) => events.push(event));
 
   receiveEventTable(client, MessageType.ETABLE_DAYTIMER, Buffer.concat([uuidBytes(active), double(21.5), int32(0)]));
 
@@ -65,7 +65,7 @@ void test('emits day timer events', () => {
 void test('emits weather events', () => {
   const client = createClient();
   const events = [];
-  client.on('event_weather', (event) => events.push(event));
+  client.on('weatherEvent', (event) => events.push(event));
 
   receiveEventTable(client, MessageType.ETABLE_WEATHER, Buffer.concat([uuidBytes(active), int32(1234), int32(0)]));
 
@@ -90,7 +90,7 @@ void test('enriched event paths name the control once and subcontrols with their
   };
   await client.parseStructureFile();
   const paths = [];
-  client.on('event_value', (event) => paths.push(stripVTControlCharacters(event.toPath())));
+  client.on('valueEvent', (event) => paths.push(stripVTControlCharacters(event.toPath())));
 
   receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(1), uuidBytes(brightness), double(50)]));
 

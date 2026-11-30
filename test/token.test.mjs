@@ -246,7 +246,7 @@ void test('non-retryable authentication errors stop auto-reconnect until the nex
   let authError = LoxoneAuthError.fromResponse('Acquiring token', response(401), 'password');
   t.mock.method(Auth.prototype, 'authenticate', async () => Promise.reject(authError));
   const failures = [];
-  client.on('authentication_failed', (error) => failures.push(error));
+  client.on('authenticationFailed', (error) => failures.push(error));
   const autoReconnect = Reflect.get(client, 'autoReconnect');
 
   await client.connect();
@@ -391,7 +391,7 @@ void test('connect reports a mocked MFA response and does not reconnect', async 
   t.mock.method(client, 'checkVersion', async () => Promise.resolve());
   const autoReconnect = Reflect.get(client, 'autoReconnect');
   const failures = [];
-  client.on('authentication_failed', (error) => failures.push(error));
+  client.on('authenticationFailed', (error) => failures.push(error));
 
   await client.connect();
   assert.equal(client.state, LoxoneClientState.error);
@@ -533,7 +533,7 @@ void test('connect fails without asking for a code when no attempts are left', a
   const provider = t.mock.fn(async () => Promise.resolve('123456'));
   const client = createMfaClient(t, provider);
   const failures = [];
-  client.on('authentication_failed', (error) => failures.push(error));
+  client.on('authenticationFailed', (error) => failures.push(error));
 
   await client.connect();
   assert.equal(client.state, LoxoneClientState.error);
@@ -550,7 +550,7 @@ void test('connect fails when the login code expires or the provider returns an 
     const { send } = mockConnect(t, () => response(460, { otp: { ...sent, expiresIn: 0.05 } }));
     const client = createMfaClient(t, provider, { autoReconnectEnabled: true });
     const failures = [];
-    client.on('authentication_failed', (error) => failures.push(error));
+    client.on('authenticationFailed', (error) => failures.push(error));
 
     await client.connect();
     assert.equal(client.state, LoxoneClientState.error);
@@ -571,7 +571,7 @@ void test('disconnect stops waiting for the login code', async (t) => {
     return pending();
   });
   const failures = [];
-  client.on('authentication_failed', (error) => failures.push(error));
+  client.on('authenticationFailed', (error) => failures.push(error));
 
   const connecting = client.connect();
   await new Promise((resolve) => setImmediate(resolve));

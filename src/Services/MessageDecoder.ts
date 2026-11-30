@@ -16,10 +16,10 @@ export type DecodedMessage =
   | { kind: 'text'; message: TextMessage }
   // file responses do not tell the file name, the payload is decoded once the request is known
   | { kind: 'file'; data: WebSocket.RawData; isBinary: boolean }
-  | { kind: 'event_table_values'; events: LoxoneValueEvent[] }
-  | { kind: 'event_table_text'; events: LoxoneTextEvent[] }
-  | { kind: 'event_table_day_timer'; events: LoxoneDayTimerEvent[] }
-  | { kind: 'event_table_weather'; events: LoxoneWeatherEvent[] }
+  | { kind: 'valueEvents'; events: LoxoneValueEvent[] }
+  | { kind: 'textEvents'; events: LoxoneTextEvent[] }
+  | { kind: 'dayTimerEvents'; events: LoxoneDayTimerEvent[] }
+  | { kind: 'weatherEvents'; events: LoxoneWeatherEvent[] }
   | { kind: 'unexpected'; messageType: MessageType };
 
 /**
@@ -59,13 +59,13 @@ class MessageDecoder {
       case MessageType.BINARY_FILE:
         return { kind: 'file', data, isBinary };
       case MessageType.ETABLE_VALUES:
-        return { kind: 'event_table_values', events: parseEventTable(LoxoneValueEvent, data, isBinary, this.resolveState) };
+        return { kind: 'valueEvents', events: parseEventTable(LoxoneValueEvent, data, isBinary, this.resolveState) };
       case MessageType.ETABLE_TEXT:
-        return { kind: 'event_table_text', events: parseEventTable(LoxoneTextEvent, data, isBinary, this.resolveState) };
+        return { kind: 'textEvents', events: parseEventTable(LoxoneTextEvent, data, isBinary, this.resolveState) };
       case MessageType.ETABLE_DAYTIMER:
-        return { kind: 'event_table_day_timer', events: parseEventTable(LoxoneDayTimerEvent, data, isBinary, this.resolveState) };
+        return { kind: 'dayTimerEvents', events: parseEventTable(LoxoneDayTimerEvent, data, isBinary, this.resolveState) };
       case MessageType.ETABLE_WEATHER:
-        return { kind: 'event_table_weather', events: parseEventTable(LoxoneWeatherEvent, data, isBinary, this.resolveState) };
+        return { kind: 'weatherEvents', events: parseEventTable(LoxoneWeatherEvent, data, isBinary, this.resolveState) };
       default:
         // stay in the unexpected state, as before the decoder was extracted
         this.nextExpectedMessageType = messageType;
