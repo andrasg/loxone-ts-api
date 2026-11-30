@@ -515,6 +515,9 @@ void test('Multi-Factor Authentication over the network, like a recorded Gen.1 l
     [FakeWebSocket.CLOSED, FakeWebSocket.CLOSED, FakeWebSocket.OPEN],
   );
   assert.equal(miniserver.tokens.size, 1);
+  // every connection exchanges a new AES key and IV, so encrypted commands cannot be replayed on another connection
+  const sessionKeys = miniserver.sessions.map(({ aes }) => `${aes.key.toString('hex')}:${aes.iv.toString('hex')}`);
+  assert.equal(new Set(sessionKeys).size, 3);
 
   // killtoken is not answered, the Miniserver closes the websocket
   const started = Date.now();
