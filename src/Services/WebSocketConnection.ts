@@ -3,7 +3,7 @@ import EventEmitter from 'node:events';
 import { type AnsiLogger, GREY } from 'node-ansi-logger';
 import { WebSocket } from 'ws';
 
-import type { StateResolver } from '../LoxoneEvents/LoxoneEnrichableEvent.js';
+import type { StateResolver } from '../LoxoneEvents/LoxoneStateEvent.js';
 import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import { cloudDnsLookup } from '../Utils/CloudDnsLookup.js';
 import { maskEnc } from '../Utils/Masker.js';

@@ -4,7 +4,10 @@ import { LoxoneEvent } from './LoxoneEvent.js';
 /** Looks up the state of an event in the parsed structure file */
 export type StateResolver = (uuid: string) => State | undefined;
 
-abstract class LoxoneEnrichableEvent extends LoxoneEvent {
+/**
+ * An event about a state of a control, e.g. a value or text event, carrying the State from the parsed structure
+ */
+abstract class LoxoneStateEvent extends LoxoneEvent {
   /** The state of the event, undefined if the structure file was not parsed or does not contain the UUID */
   readonly state: State | undefined;
 
@@ -25,4 +28,4 @@ abstract class LoxoneEnrichableEvent extends LoxoneEvent {
   }
 }
 
-export default LoxoneEnrichableEvent;
+export default LoxoneStateEvent;

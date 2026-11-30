@@ -1,6 +1,6 @@
-import LoxoneEnrichableEvent, { type StateResolver } from './LoxoneEnrichableEvent.js';
+import LoxoneStateEvent, { type StateResolver } from './LoxoneStateEvent.js';
 
-class LoxoneValueEvent extends LoxoneEnrichableEvent {
+class LoxoneValueEvent extends LoxoneStateEvent {
   readonly typeName = LoxoneValueEvent.name;
   readonly value: number;
 

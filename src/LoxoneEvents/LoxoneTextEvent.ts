@@ -1,7 +1,7 @@
 import UUID from '../WebSocketMessages/UUID.js';
-import LoxoneEnrichableEvent, { type StateResolver } from './LoxoneEnrichableEvent.js';
+import LoxoneStateEvent, { type StateResolver } from './LoxoneStateEvent.js';
 
-class LoxoneTextEvent extends LoxoneEnrichableEvent {
+class LoxoneTextEvent extends LoxoneStateEvent {
   readonly typeName = LoxoneTextEvent.name;
   readonly uuidIcon: UUID;
   readonly textLength: number;

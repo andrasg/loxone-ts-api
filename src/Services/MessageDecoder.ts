@@ -1,8 +1,8 @@
 import type { WebSocket } from 'ws';
 
 import LoxoneDayTimerEvent from '../LoxoneEvents/LoxoneDayTimerEvent.js';
-import type { StateResolver } from '../LoxoneEvents/LoxoneEnrichableEvent.js';
 import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.js';
+import type { StateResolver } from '../LoxoneEvents/LoxoneStateEvent.js';
 import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
