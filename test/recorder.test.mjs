@@ -6,9 +6,9 @@ import { test } from 'node:test';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient from '../dist/LoxoneClient.js';
+import { LoxoneClient } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
-import { RecordingNetworkAdapter } from '../dist/Services/RecordingNetworkAdapter.js';
+import { RecordingNetworkAdapter } from '../dist/Network/RecordingNetworkAdapter.js';
 import { FakeMiniserver, FakeNetwork } from './fakeMiniserver.mjs';
 
 void test('the recording network adapter passes calls through and records them', async (t) => {

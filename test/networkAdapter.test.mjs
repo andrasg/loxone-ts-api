@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 
-import { NodeNetworkAdapter } from '../dist/Services/NetworkAdapter.js';
+import { NodeNetworkAdapter } from '../dist/Network/NetworkAdapter.js';
 
 void test('a websocket closes promptly when the Miniserver sends a close frame but keeps the connection open', async (t) => {
   const sockets = [];

@@ -2,7 +2,7 @@ import { isIP, type LookupFunction } from 'node:net';
 
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import type { NetworkAdapter } from '../Services/NetworkAdapter.js';
+import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import { ipFromCloudDnsHostname, isCloudDnsHostname, isPrivateIp } from './LocalAddress.js';
 
 /**

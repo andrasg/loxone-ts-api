@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { AnsiLogger, LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient from '../dist/LoxoneClient.js';
+import { LoxoneClient } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import Auth from '../dist/Services/Auth.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';

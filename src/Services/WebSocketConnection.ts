@@ -8,6 +8,7 @@ import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.j
 import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import { cloudDnsLookup } from '../Utils/CloudDnsLookup.js';
 import { maskEnc } from '../Utils/Masker.js';
 import { rawDataToString } from '../Utils/RawData.js';
@@ -16,7 +17,6 @@ import MessageType from '../WebSocketMessages/MessageType.js';
 import ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
 import TextMessage from '../WebSocketMessages/TextMessage.js';
 import type CommandEncryption from './CommandEncryption.js';
-import type { NetworkAdapter } from './NetworkAdapter.js';
 import type WebSocketConnectionEvents from './WebSocketConnectionEvents.js';
 
 // Generic pending queue entry for text/file command promises

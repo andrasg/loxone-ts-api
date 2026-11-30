@@ -3,10 +3,10 @@ import { constants, publicEncrypt } from 'node:crypto';
 import type { AnsiLogger } from 'node-ansi-logger';
 
 import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
 import CommandEncryption from './CommandEncryption.js';
-import type { NetworkAdapter } from './NetworkAdapter.js';
 import TokenHandler from './TokenHandler.js';
 import type TokenStore from './TokenStore.js';
 

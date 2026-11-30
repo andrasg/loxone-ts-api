@@ -1,4 +1,4 @@
-import type TextMessage from './WebSocketMessages/TextMessage.js';
+import type TextMessage from '../WebSocketMessages/TextMessage.js';
 
 /**
  * Category of an authentication failure.

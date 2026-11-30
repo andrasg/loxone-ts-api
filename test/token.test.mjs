@@ -9,7 +9,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient, { consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError } from '../dist/LoxoneClient.js';
+import { LoxoneClient, consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';

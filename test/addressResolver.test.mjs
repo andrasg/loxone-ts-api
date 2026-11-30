@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { resolveRemoteConnectUrl } from '../dist/Services/AddressResolver.js';
+import { resolveRemoteConnectUrl } from '../dist/Network/AddressResolver.js';
 import { fakeNetwork } from './network.mjs';
 
 const mockAnswer = (t, answer) => fakeNetwork(t, { fetch: async () => Promise.resolve(Response.json(answer)) });

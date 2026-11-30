@@ -1,4 +1,4 @@
-import type { LoxoneAuthError } from './LoxoneAuthError.js';
+import type { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
 import type LoxoneClientState from './LoxoneClientState.js';
 import type LoxoneDayTimerEvent from './LoxoneEvents/LoxoneDayTimerEvent.js';
 import type LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';

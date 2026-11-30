@@ -3,7 +3,7 @@ import path from 'node:path';
 import { LogLevel } from 'node-ansi-logger';
 
 import type { LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
-import { type NetworkAdapter, NodeNetworkAdapter } from './Services/NetworkAdapter.js';
+import { type NetworkAdapter, NodeNetworkAdapter } from './Network/NetworkAdapter.js';
 
 /**
  * Type of token to request from the Miniserver.

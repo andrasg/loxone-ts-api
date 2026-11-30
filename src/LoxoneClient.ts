@@ -2,7 +2,10 @@ import { EventEmitter } from 'node:events';
 
 import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from 'node-ansi-logger';
 
-import { LoxoneAuthError } from './LoxoneAuthError.js';
+import { LoginCodeRequestAborted } from './Errors/LoginCodeRequestAborted.js';
+import { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
+import { LoxoneControlError } from './Errors/LoxoneControlError.js';
+import { UnsupportedFirmwareError } from './Errors/UnsupportedFirmwareError.js';
 import type LoxoneClientEvents from './LoxoneClientEvents.js';
 import { LoxoneClientOptions } from './LoxoneClientOptions.js';
 import LoxoneClientState from './LoxoneClientState.js';
@@ -13,7 +16,7 @@ import LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
 import { isValidCode } from './LoxoneMfaCodeProvider.js';
-import { resolveBaseUrl } from './Services/AddressResolver.js';
+import { resolveBaseUrl } from './Network/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
 import TokenStore from './Services/TokenStore.js';
@@ -31,21 +34,11 @@ import UUID from './WebSocketMessages/UUID.js';
 // time the local connection has to open in, before staying on the remote one
 const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
-type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
+export type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
 
 export interface LoxoneFindResult {
   controls: Control[];
   states: State[];
-}
-
-export class LoxoneControlError extends Error {
-  constructor(
-    message: string,
-    public readonly response: TextMessage,
-  ) {
-    super(message);
-    this.name = 'LoxoneControlError';
-  }
 }
 
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
@@ -58,11 +51,6 @@ interface LoginCode {
   length?: number;
   codeExpiresAt: Date;
 }
-
-// thrown when disconnect() stops waiting for a login code
-class LoginCodeRequestAborted extends Error {}
-// thrown when the Miniserver firmware is older than the client supports
-class UnsupportedFirmwareError extends Error {}
 
 // settles with the promise, or rejects as soon as the signal is aborted
 async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -932,8 +920,8 @@ class LoxoneClient extends EventEmitter {
   }
 }
 
-export { LoxoneAuthError };
-export type { LoxoneAuthErrorKind } from './LoxoneAuthError.js';
+export { LoxoneClient, LoxoneAuthError, LoxoneControlError, UnsupportedFirmwareError };
+export type { LoxoneAuthErrorKind } from './Errors/LoxoneAuthError.js';
 export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 export type { ConsoleMfaCodeProviderOptions, FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
 export default LoxoneClient;

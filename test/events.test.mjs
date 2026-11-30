@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient from '../dist/LoxoneClient.js';
+import { LoxoneClient } from '../dist/index.js';
 import MessageType from '../dist/WebSocketMessages/MessageType.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';

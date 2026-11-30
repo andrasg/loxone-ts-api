@@ -1,6 +1,6 @@
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import { LoxoneAuthError } from '../LoxoneAuthError.js';
+import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
 import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
