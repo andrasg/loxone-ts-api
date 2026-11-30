@@ -6,20 +6,29 @@ import type { WebSocket } from 'ws';
 
 import { type NetworkAdapter, type NetworkFetchOptions, type NetworkWebSocketOptions, NodeNetworkAdapter } from './NetworkAdapter.js';
 
-/** Recorded error */
-interface RecordedError {
+/**
+ * Recorded error
+ * @internal
+ */
+export interface RecordedError {
   message: string;
   code?: string;
 }
 
-/** Recorded data, UTF-8 text when it decodes losslessly, base64 otherwise */
-interface RecordedData {
+/**
+ * Recorded data, UTF-8 text when it decodes losslessly, base64 otherwise
+ * @internal
+ */
+export interface RecordedData {
   encoding: 'utf8' | 'base64';
   data: string;
 }
 
-/** One recorded network interaction */
-type RecordedInteraction =
+/**
+ * One recorded network interaction
+ * @internal
+ */
+export type RecordedInteraction =
   | { type: 'lookup'; hostname: string; address?: string; family?: number; error?: RecordedError }
   | { type: 'lookupOverride'; hostname: string; address?: string | LookupAddress[]; family?: number; error?: RecordedError }
   | {
@@ -39,11 +48,17 @@ type RecordedInteraction =
   | { type: 'wsEvent'; socket: number; event: 'close'; code: number; reason: string }
   | { type: 'wsEvent'; socket: number; event: 'error'; error: RecordedError };
 
-/** Recorded network interaction, `t` is the time in milliseconds since the recorder was created */
-type RecordedEntry = { t: number } & RecordedInteraction;
+/**
+ * Recorded network interaction, `t` is the time in milliseconds since the recorder was created
+ * @internal
+ */
+export type RecordedEntry = { t: number } & RecordedInteraction;
 
-/** Options of {@link RecordingNetworkAdapter} */
-interface RecordingNetworkAdapterOptions {
+/**
+ * Options of {@link RecordingNetworkAdapter}
+ * @internal
+ */
+export interface RecordingNetworkAdapterOptions {
   /** File every entry is appended to as a line of JSON, as soon as it is recorded */
   file?: string;
 }
@@ -76,7 +91,7 @@ const toBuffer = (data: unknown): Buffer => {
  * Miniserver interactions. Recordings are not sanitized: they contain credential hashes, tokens and keys.
  * @internal
  */
-class RecordingNetworkAdapter implements NetworkAdapter {
+export class RecordingNetworkAdapter implements NetworkAdapter {
   readonly entries: RecordedEntry[] = [];
   private readonly started = Date.now();
   private sockets = 0;
@@ -159,6 +174,3 @@ class RecordingNetworkAdapter implements NetworkAdapter {
     if (this.options.file) appendFileSync(this.options.file, `${JSON.stringify(recorded)}\n`);
   }
 }
-
-export { RecordingNetworkAdapter };
-export type { RecordedData, RecordedEntry, RecordedError, RecordedInteraction, RecordingNetworkAdapterOptions };
