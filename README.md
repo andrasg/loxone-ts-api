@@ -9,6 +9,7 @@ Tested on Gen.1 Miniservers, but https support also added, so should work with G
 - Connects to the Loxone Miniserver via WebSocket
   - Support for both Gen.1 and Gen.2 Miniservers
   - Support for token-based auth, token refresh and token invalidation
+  - Supports MFA login
   - Supports automatic reconnect
   - Automatically maintains connection upon disconnect or error
   - Supports determining Miniserver address via Loxone RemoteConnect

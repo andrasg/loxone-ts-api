@@ -230,6 +230,8 @@ class LoxoneClient extends EventEmitter {
     if (!(error instanceof LoxoneAuthError)) throw error;
     const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
     if (!provider) throw error.kind === 'mfaRequired' ? new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error }) : error;
+
+    // pass the error through if it is not about requesting a login code
     if (!error.awaitsLoginCode) throw error;
 
     // the Miniserver closes the websocket after the response, the code is sent on a new connection

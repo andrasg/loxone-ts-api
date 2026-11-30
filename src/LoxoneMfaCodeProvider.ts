@@ -2,6 +2,7 @@ import { on } from 'node:events';
 import { readFile, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { styleText } from 'node:util';
 
 import type { LoxoneAuthError } from './LoxoneAuthError.js';
 
@@ -99,14 +100,18 @@ function consoleMfaCodeProvider(options: ConsoleMfaCodeProviderOptions = {}): Lo
     const rl = createInterface({ input: options.input ?? process.stdin, output });
     // buffers lines read before they are awaited, e.g. piped input
     const lines = on(rl, 'line', { signal: request.signal, close: ['close'] });
+    const digits = request.length === undefined ? '' : `${request.length}-digit `;
     const attempts = request.attemptsLeft === undefined ? '' : `, ${request.attemptsLeft} attempts left`;
-    rl.setPrompt(`Login code sent to ${request.to ?? "the user's email address"} (valid until ${request.expiresAt.toLocaleString()}${attempts}): `);
+    const prompt = `>> Enter the ${digits}login code sent to ${request.to ?? "the user's email address"} (valid until ${request.expiresAt.toLocaleTimeString()}${attempts}): `;
+    // colors are only used when the output is a terminal
+    rl.setPrompt(styleText(['bold', 'yellow'], prompt, { stream: output }));
     try {
+      output.write('\n');
       rl.prompt();
       for await (const [line] of lines) {
         const code = String(line).trim();
         if (isValidCode(code, request.length)) return code;
-        output.write(`Invalid login code, expected ${request.length ?? 'only'} digits\n`);
+        output.write(styleText('red', `>> Invalid login code, expected ${request.length ?? 'only'} digits\n`, { stream: output }));
         rl.prompt();
       }
       throw new Error('Input closed before a login code was entered');

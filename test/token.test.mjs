@@ -544,7 +544,7 @@ void test('consoleMfaCodeProvider prompts until a valid login code is entered', 
   // piped input arrives at once
   input.write('12345\n 123456 \n');
   assert.equal(await code, '123456');
-  assert.match(written, /Login code sent to a\*\*\*@example\.com .*2 attempts left\): /);
+  assert.match(written, /^\n>> Enter the 6-digit login code sent to a\*\*\*@example\.com .*2 attempts left\): /);
   assert.match(written, /Invalid login code, expected 6 digits/);
 
   const abort = new AbortController();
