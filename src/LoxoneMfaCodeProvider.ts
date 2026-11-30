@@ -1,0 +1,88 @@
+import { readFile, rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { LoxoneAuthError } from "./LoxoneAuthError.js";
+
+/**
+ * Details of a Multi-Factor Authentication login code request, passed to a {@link LoxoneMfaCodeProvider}
+ */
+interface LoxoneMfaCodeRequest {
+  /** Miniserver address the client connects to */
+  address: string;
+  /** User the login code was sent to */
+  username: string;
+  /** Masked email address the login code was sent to, e.g. "a***@example.com" */
+  to: string | undefined;
+  /** Number of digits of the login code, e.g. 6 */
+  length: number | undefined;
+  /** Time the login code expires, the request is aborted then */
+  expiresAt: Date;
+  /** Remaining attempts after a wrong code was entered */
+  attemptsLeft: number | undefined;
+  /** The Miniserver response asking for the code: 460 (sent), 463 (wrong code), 464 (expired, new code sent) or 465 (replaced by a newer code) */
+  error: LoxoneAuthError;
+  /** Aborted when the login code expires or the client is disconnected */
+  signal: AbortSignal;
+  /** Logs a message to the client log */
+  log: (message: string) => void;
+}
+
+/**
+ * Supplies the Multi-Factor Authentication login code that the Miniserver sent by email.
+ * Resolves with the code (digits only) or rejects to stop authenticating. Should stop waiting when `request.signal`
+ * is aborted, the client stops waiting regardless.
+ */
+type LoxoneMfaCodeProvider = (request: LoxoneMfaCodeRequest) => Promise<string>;
+
+interface FileMfaCodeProviderOptions {
+  /** How often the file is checked, defaults to 1000 ms */
+  pollIntervalMs?: number;
+}
+
+function isValidCode(code: string, length: number | undefined): boolean {
+  return /^\d+$/.test(code) && (length === undefined || code.length === length);
+}
+
+async function readIfExists(filePath: string): Promise<string | undefined> {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch (error: unknown) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Creates a provider that waits for the login code to be written to a file, e.g. for headless or Docker setups:
+ * `echo 123456 > /data/mfa-code`. Any existing file is removed before waiting, so a stale code is never used, and the
+ * file is removed once read.
+ * @param {string} filePath File to read the login code from
+ * @param {FileMfaCodeProviderOptions} options (optional) provider options
+ * @returns {LoxoneMfaCodeProvider} the provider to set as `mfaCodeProvider` client option
+ */
+function fileMfaCodeProvider(
+  filePath: string,
+  options: FileMfaCodeProviderOptions = {},
+): LoxoneMfaCodeProvider {
+  const pollIntervalMs = options.pollIntervalMs ?? 1000;
+  return async (request) => {
+    await rm(filePath, { force: true });
+    request.log(
+      `Write the login code sent to ${request.to ?? "the user's email address"} to ${filePath} until ${request.expiresAt.toLocaleString()}`,
+    );
+    for (;;) {
+      const code = (await readIfExists(filePath))?.trim();
+      // an empty file may still be being written
+      if (code) {
+        await rm(filePath, { force: true });
+        if (isValidCode(code, request.length)) return code;
+        request.log(
+          `Ignoring invalid login code in ${filePath}, expected ${request.length ?? "only"} digits`,
+        );
+      }
+      await sleep(pollIntervalMs, undefined, { signal: request.signal });
+    }
+  };
+}
+
+export { fileMfaCodeProvider, isValidCode };
+export type { FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest };

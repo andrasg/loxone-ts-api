@@ -45,7 +45,7 @@ class Auth {
     this.commandEncryption = new CommandEncryption(this);
   }
 
-  async authenticate(baseUrl: URL, existingToken?: string): Promise<void> {
+  async authenticate(baseUrl: URL, existingToken?: string, otpCode?: string): Promise<void> {
     this.baseUrl = baseUrl;
 
     // 1. get public key
@@ -73,8 +73,10 @@ class Auth {
 
     // 7. generate random salt - done in constructor
 
-    // 8. auth with existing token, persisted token or acquire token
-    if (existingToken) {
+    // 8. auth with existing token, persisted token or acquire token, the login code is only used for acquiring
+    if (otpCode) {
+      await this.tokenHandler.acquireToken(otpCode);
+    } else if (existingToken) {
       await this.tokenHandler.authenticateWithToken(existingToken);
     } else if (!(await this.tokenHandler.authenticateWithPersistedToken())) {
       await this.tokenHandler.acquireToken();

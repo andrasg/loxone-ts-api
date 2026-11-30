@@ -4,6 +4,7 @@ enum LoxoneClientState {
   connecting = "connecting",
   connected = "connected",
   authenticating = "authenticating",
+  waitingForMfaCode = "waitingForMfaCode",
   authenticated = "authenticated",
   ready = "ready",
   reconnecting = "reconnecting",

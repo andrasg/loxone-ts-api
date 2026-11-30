@@ -29,7 +29,10 @@ function textOf(value: unknown, fallback: string): string {
 }
 
 const MFA_HINT =
-  "login codes are not supported by loxone-ts-api, authenticate with an existing token instead";
+  "supply login codes with the mfaCodeProvider option, or authenticate with an existing token";
+
+// responses after which the Miniserver accepts a login code on a new connection
+const CODE_REQUESTING_RESPONSES = new Set([460, 463, 464, 465]);
 
 /**
  * Thrown and emitted (via the "authentication_failed" event) when the Miniserver rejects authentication.
@@ -48,8 +51,9 @@ class LoxoneAuthError extends Error {
     message: string,
     readonly kind: LoxoneAuthErrorKind,
     readonly response?: TextMessage,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "LoxoneAuthError";
     this.code = response?.code;
     this.reason = response?.reason;
@@ -62,6 +66,19 @@ class LoxoneAuthError extends Error {
    */
   get retryable(): boolean {
     return this.kind === "failed";
+  }
+
+  /**
+   * Whether the Miniserver waits for a Multi-Factor Authentication login code, i.e. a code was sent, or a wrong code
+   * was entered and attempts are left
+   * @returns {boolean} true if acquiring the token can be repeated with a login code
+   */
+  get awaitsLoginCode(): boolean {
+    return (
+      this.code !== undefined &&
+      CODE_REQUESTING_RESPONSES.has(this.code) &&
+      this.otp?.attemptsLeft !== 0
+    );
   }
 
   static fromResponse(

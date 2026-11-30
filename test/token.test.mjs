@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { createHmac, generateKeyPairSync } from "node:crypto";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { LogLevel } from "node-ansi-logger";
-import LoxoneClient, { LoxoneAuthError } from "../dist/LoxoneClient.js";
+import LoxoneClient, { fileMfaCodeProvider, LoxoneAuthError } from "../dist/LoxoneClient.js";
 import LoxoneClientState from "../dist/LoxoneClientState.js";
 import Auth from "../dist/Services/Auth.js";
 import TokenStore from "../dist/Services/TokenStore.js";
@@ -394,4 +394,178 @@ void test("connect reports a mocked MFA response and does not reconnect", async 
   Reflect.get(client, "webSocketConnection").emit("disconnected", "closed");
   assert.equal(autoReconnect.autoReconnectingInProgress, false);
   assert.equal(send.mock.callCount(), 1);
+});
+
+// Mocks the transport so connect() runs the full authentication against `handler`
+function mockConnect(t, handler) {
+  const { publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  t.mock.method(Auth.prototype, "getPublicKey", async function () {
+    this.publicKey = publicKey;
+    return Promise.resolve();
+  });
+  const connect = t.mock.method(WebSocketConnection.prototype, "connect", async () =>
+    Promise.resolve(),
+  );
+  t.mock.method(WebSocketConnection.prototype, "sendUnencryptedTextCommand", async (cmd) =>
+    Promise.resolve(response(200, "", undefined, cmd)),
+  );
+  const send = mockMiniserver(t, handler);
+  return { connect, send };
+}
+
+function createMfaClient(t, mfaCodeProvider, options = {}) {
+  const client = new LoxoneClient("localhost", "user", "pass", {
+    logLevel: LogLevel.NONE,
+    keepAliveEnabled: false,
+    mfaCodeProvider,
+    ...options,
+  });
+  t.mock.method(client, "checkVersion", async () => Promise.resolve());
+  t.after(() => client.auth.tokenHandler.clearScheduledRefresh());
+  return client;
+}
+
+const otpHashOf = (code) =>
+  createHmac("sha256", Buffer.from("00", "hex")).update(code).digest("hex");
+// a promise that never settles, like a provider waiting for input
+const pending = async () => new Promise(() => null);
+const sent = { mail: "sent", to: "a***@example.com", length: 6, expiresIn: 600, resendIn: 30 };
+
+void test("connect acquires the token with the login code on a new connection", async (t) => {
+  const answers = [
+    response(460, { otp: sent }),
+    response(463, { otp: { attemptsLeft: 4 } }),
+    response(200, { token: "jwt", validUntil: validUntil(86400) }),
+  ];
+  const { connect, send } = mockConnect(t, () => answers.shift());
+  const requests = [];
+  const codes = ["111111", " 123456\n"];
+  const client = createMfaClient(t, async (request) => {
+    requests.push(request);
+    return Promise.resolve(codes.shift());
+  });
+  const states = [];
+  client.on("stateChanged", (state) => states.push(state));
+
+  await client.connect();
+  assert.equal(client.state, LoxoneClientState.ready);
+  assert.equal(client.auth.tokenHandler.token, "jwt");
+  assert.equal(connect.mock.callCount(), 3);
+  const commands = send.mock.calls.map((call) => call.arguments[0]);
+  assert.doesNotMatch(commands[0], /\?otp=/);
+  assert.ok(commands[1].endsWith(`?otp=${otpHashOf("111111")}`));
+  assert.ok(commands[2].endsWith(`?otp=${otpHashOf("123456")}`));
+  assert.ok(states.includes(LoxoneClientState.waitingForMfaCode));
+
+  assert.equal(requests[0].to, "a***@example.com");
+  assert.equal(requests[0].length, 6);
+  assert.equal(requests[0].username, "user");
+  assert.equal(requests[0].error.code, 460);
+  assert.ok(Math.abs(requests[0].expiresAt.getTime() - Date.now() - 600_000) < 5000);
+  // a wrong code keeps the expiry of the code that was sent
+  assert.equal(requests[1].attemptsLeft, 4);
+  assert.equal(requests[1].expiresAt, requests[0].expiresAt);
+});
+
+void test("connect fails without asking for a code when no attempts are left", async (t) => {
+  mockConnect(t, () => response(463, { otp: { attemptsLeft: 0 } }));
+  const provider = t.mock.fn(async () => Promise.resolve("123456"));
+  const client = createMfaClient(t, provider);
+  const failures = [];
+  client.on("authentication_failed", (error) => failures.push(error));
+
+  await client.connect();
+  assert.equal(client.state, LoxoneClientState.error);
+  assert.equal(provider.mock.callCount(), 0);
+  assert.equal(failures[0].code, 463);
+});
+
+void test("connect fails when the login code expires or the provider returns an invalid code", async (t) => {
+  for (const [provider, message] of [
+    [pending, /no login code was supplied until it expired/],
+    [async () => Promise.resolve("12345"), /returned an invalid code, expected 6 digits/],
+    [async () => Promise.reject(new Error("boom")), /login code provider failed: boom/],
+  ]) {
+    const { send } = mockConnect(t, () => response(460, { otp: { ...sent, expiresIn: 0.05 } }));
+    const client = createMfaClient(t, provider, { autoReconnectEnabled: true });
+    const failures = [];
+    client.on("authentication_failed", (error) => failures.push(error));
+
+    await client.connect();
+    assert.equal(client.state, LoxoneClientState.error);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].kind, "mfaRequired");
+    assert.match(failures[0].message, message);
+    assert.equal(Reflect.get(client, "autoReconnect").autoReconnectingInProgress, false);
+    assert.equal(send.mock.callCount(), 1);
+    t.mock.restoreAll();
+  }
+});
+
+void test("disconnect stops waiting for the login code", async (t) => {
+  mockConnect(t, () => response(460, { otp: sent }));
+  let signal;
+  const client = createMfaClient(t, async (request) => {
+    signal = request.signal;
+    return pending();
+  });
+  const failures = [];
+  client.on("authentication_failed", (error) => failures.push(error));
+
+  const connecting = client.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.state, LoxoneClientState.waitingForMfaCode);
+  await client.disconnect();
+  await connecting;
+  assert.equal(signal.aborted, true);
+  assert.equal(client.state, LoxoneClientState.disconnected);
+  assert.equal(failures.length, 0);
+});
+
+void test("file provider ignores stale and invalid codes and removes the file", async (t) => {
+  const file = path.join(await tempDir(t), "..", "mfa-code");
+  await writeFile(file, "999999");
+  const logs = [];
+  const provider = fileMfaCodeProvider(file, { pollIntervalMs: 10 });
+  const code = provider({
+    length: 6,
+    to: "a***@example.com",
+    expiresAt: new Date(Date.now() + 60_000),
+    signal: new AbortController().signal,
+    log: (message) => logs.push(message),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await writeFile(file, "12345");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await writeFile(file, "123456\n");
+
+  assert.equal(await code, "123456");
+  await assert.rejects(readFile(file), { code: "ENOENT" });
+  assert.match(logs[0], /mfa-code/);
+  assert.match(logs[1], /Ignoring invalid login code/);
+
+  const abort = new AbortController();
+  const waiting = provider({ expiresAt: new Date(), signal: abort.signal, log: () => null });
+  abort.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+});
+
+void test("a response is matched to its command when the Miniserver drops the query string", async () => {
+  const command = "jdev/sys/getjwt/hash/user/2/uuid/info?otp=abc";
+  const connection = new WebSocketConnection(
+    undefined,
+    Reflect.get(createClient(""), "log"),
+    1000,
+    false,
+  );
+  Reflect.set(connection, "ws", { readyState: 1, send: () => null });
+  const pendingResponse = connection.sendUnencryptedTextCommand(command);
+
+  Reflect.set(connection, "nextExpectedMessageType", 0);
+  const control = "jdev/sys/getjwt/hash/user/2/uuid/info";
+  connection.handleMessage(
+    Buffer.from(JSON.stringify({ LL: { control, value: { token: "jwt" }, code: "200" } })),
+    false,
+  );
+  assert.equal((await pendingResponse).value.token, "jwt");
 });

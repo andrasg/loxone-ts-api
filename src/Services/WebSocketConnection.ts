@@ -355,8 +355,10 @@ class WebSocketConnection extends EventEmitter {
   }
 
   private findCommandQueueEntryIndex(command: string): number {
-    const i = this.commandQueue.findIndex(
-      (q) =>
+    const i = this.commandQueue.findIndex((q) => {
+      // the Miniserver echoes the command without its query string, e.g. getjwt without "?otp="
+      const originalWithoutQuery = q.command.originalCommand.split("?")[0];
+      return (
         (q.command.encryptedCommand &&
           // oxlint-disable-next-line typescript/prefer-nullish-coalescing
           decodeURIComponent(q.command.encryptedCommand) === command) ||
@@ -364,8 +366,11 @@ class WebSocketConnection extends EventEmitter {
           // oxlint-disable-next-line typescript/prefer-nullish-coalescing
           decodeURIComponent(q.command.encryptedCommand).replace("jdev", "dev") === command) ||
         q.command.originalCommand === command ||
-        q.command.originalCommand.replace("jdev", "dev") === command,
-    );
+        q.command.originalCommand.replace("jdev", "dev") === command ||
+        originalWithoutQuery === command ||
+        originalWithoutQuery.replace("jdev", "dev") === command
+      );
+    });
     return i;
   }
 

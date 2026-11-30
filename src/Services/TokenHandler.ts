@@ -10,6 +10,8 @@ import { LoxoneAuthError } from "../LoxoneAuthError.js";
 
 // token permissions as documented in "Communicating with the Miniserver" - List of permission bit-flags
 const TOKEN_PERMISSIONS = { web: 2, app: 4 } as const;
+// the documentation asks to allow at least 15 seconds for getjwt, as it may send a login code email
+const GETJWT_TIMEOUT_MS = 30_000;
 
 class TokenHandler {
   token: string | undefined;
@@ -87,7 +89,12 @@ class TokenHandler {
     await this.persistToken();
   }
 
-  async acquireToken(): Promise<void> {
+  /**
+   * Acquires a new token with the password
+   * @param {string} otpCode (optional) Multi-Factor Authentication login code, needs a new connection after the
+   * Miniserver answered 460-465
+   */
+  async acquireToken(otpCode?: string): Promise<void> {
     // 1. Acquire the “key”, “salt” & “hashAlg” at once using “jdev/sys/getkey2/{user}”
     await this.auth.getUserKey();
     if (!this.auth.userKey) throw new Error("User key is missing");
@@ -104,8 +111,10 @@ class TokenHandler {
     const permission = TOKEN_PERMISSIONS[this.options.tokenType];
     const uuid = this.options.clientUuid;
     const info = `loxone-ts-api-${this.username}`;
-    const jwtUrl = `jdev/sys/getjwt/${userHash}/${this.username}/${permission}/${uuid}/${info}`;
-    const jwtResponse = await this.connection.sendEncryptedTextCommand(jwtUrl);
+    // the login code is always hashed with SHA256, also if the password hash uses SHA1
+    const otp = otpCode ? `?otp=${hmacHash(otpCode, this.auth.userKey, "sha256")}` : "";
+    const jwtUrl = `jdev/sys/getjwt/${userHash}/${this.username}/${permission}/${uuid}/${info}${otp}`;
+    const jwtResponse = await this.connection.sendEncryptedTextCommand(jwtUrl, GETJWT_TIMEOUT_MS);
 
     // 5. Store the response, it contains info on the lifespan, the permissions granted with that token and the JSON Web Token itself.
     if (jwtResponse.code !== 200) {
