@@ -48,7 +48,8 @@ class LoxoneClientOptions {
   public preferLocalConnection: boolean;
   /**
    * Network adapter all DNS lookups, http(s) requests and websocket connections go through, defaults to a
-   * NodeNetworkAdapter using Node.js DNS, fetch and the ws package
+   * NodeNetworkAdapter using Node.js DNS, fetch and the ws package. Replaced in tests to simulate the network
+   * @internal
    */
   public networkAdapter: NetworkAdapter;
 

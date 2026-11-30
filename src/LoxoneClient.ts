@@ -921,7 +921,5 @@ class LoxoneClient extends EventEmitter {
 export { LoxoneAuthError };
 export type { LoxoneAuthErrorKind } from './LoxoneAuthError.js';
 export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
-export { NodeNetworkAdapter } from './Services/NetworkAdapter.js';
-export type { NetworkAdapter, NetworkFetchOptions, NetworkWebSocketOptions } from './Services/NetworkAdapter.js';
 export type { ConsoleMfaCodeProviderOptions, FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
 export default LoxoneClient;

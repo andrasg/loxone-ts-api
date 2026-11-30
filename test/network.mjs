@@ -1,4 +1,4 @@
-import { NodeNetworkAdapter } from '../dist/LoxoneClient.js';
+import { NodeNetworkAdapter } from '../dist/Services/NetworkAdapter.js';
 
 /**
  * Error thrown by a lookup of an unknown hostname, as by dns.lookup

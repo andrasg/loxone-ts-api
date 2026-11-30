@@ -11,6 +11,7 @@
     "checkJs": true,
     "declaration": true,
     "declarationMap": true,
+    "stripInternal": true,
     "sourceMap": true,
     "preserveConstEnums": true,
     "allowSyntheticDefaultImports": true,
