@@ -601,7 +601,7 @@ void test('a response is matched to its command when the Miniserver drops the qu
 });
 
 // Connects a preferLocal client remotely, answering the structure file with `msInfo`; `connectLocal` handles the local connection
-async function connectPreferLocal(t, { apiKey, msInfo, connectLocal = async () => Promise.resolve() }) {
+async function connectPreferLocal(t, { address = '203.0.113.10', apiKey, msInfo, connectLocal = async () => Promise.resolve() }) {
   const { connect } = mockConnect(t, (cmd) =>
     cmd.startsWith('authwithtoken') ? response(200, { validUntil: validUntil(86400) }) : response(200, { token: 'jwt', validUntil: validUntil(86400) }),
   );
@@ -614,7 +614,7 @@ async function connectPreferLocal(t, { apiKey, msInfo, connectLocal = async () =
     Promise.resolve(Response.json({ LL: { Code: '200', value: JSON.stringify({ version: '17.3.1.2', ...apiKey }).replaceAll('"', "'") } })),
   );
   const file = t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data: { msInfo } }));
-  const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocal: true });
+  const client = new LoxoneClient(address, 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocal: true });
   t.after(() => client.auth.tokenHandler.clearScheduledRefresh());
   const remote = { connection: Reflect.get(client, 'webSocketConnection'), auth: client.auth };
   const info = t.mock.method(Reflect.get(client, 'log'), 'info');
@@ -655,11 +655,19 @@ void test('preferLocal stays on the remote connection when the local one fails',
   assert.equal(connect.mock.calls[1].arguments[0].origin, 'http://192.168.1.47:8080');
   assert.equal(Reflect.get(client, 'webSocketConnection'), remote.connection);
   assert.equal(client.auth, remote.auth);
-  assert.ok(warn.some((message) => message.startsWith('Local connection to http://192.168.1.47:8080 not successful, staying on http://localhost')));
+  assert.ok(warn.some((message) => message.startsWith('Local connection to http://192.168.1.47:8080 not successful, staying on http://203.0.113.10')));
 });
 
 void test('preferLocal keeps a local connection', async (t) => {
-  const { connect, file } = await connectPreferLocal(t, { apiKey: { local: true }, msInfo: { localUrl: '192.168.1.47' } });
-  assert.equal(connect.mock.callCount(), 1);
-  assert.equal(file.mock.callCount(), 0);
+  for (const [address, apiKey] of [
+    // the Miniserver reports the client in its subnet
+    ['203.0.113.10', { local: true }],
+    // a private address reached from another subnet, e.g. via VPN
+    ['10.8.0.2', { local: false }],
+  ]) {
+    const { connect, file } = await connectPreferLocal(t, { address, apiKey, msInfo: { localUrl: '192.168.1.47' } });
+    assert.equal(connect.mock.callCount(), 1, address);
+    assert.equal(file.mock.callCount(), 0, address);
+    t.mock.restoreAll();
+  }
 });

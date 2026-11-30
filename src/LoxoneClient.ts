@@ -668,13 +668,14 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Checks whether the connection is remote: via a serial number, or to a public IP address according to the Miniserver
-   * or the base URL
+   * Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (local in
+   * jdev/cfg/apiKey), as "local": false is also reported for private addresses reached from another subnet. Otherwise
+   * it is remote via a serial number or when the base URL does not point to a private IP address.
    * @returns {Promise<boolean>} true if the connection is remote
    */
   private async isRemoteConnection(): Promise<boolean> {
+    if (this.isLocal === true) return false;
     if (classifyAddress(this.address) === 'mac') return true;
-    if (this.isLocal !== undefined) return !this.isLocal;
     return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl));
   }
 
