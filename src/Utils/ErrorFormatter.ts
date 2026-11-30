@@ -10,7 +10,7 @@ export function describeError(error: unknown): string {
     // the message may already contain the cause if it was built with describeError when rethrowing
     return error.message.includes(cause) ? error.message : `${error.message} - ${cause}`;
   }
-  if (typeof error === "string") return error;
-  if (typeof error === "number" || typeof error === "boolean") return String(error);
-  return "unknown error";
+  if (typeof error === 'string') return error;
+  if (typeof error === 'number' || typeof error === 'boolean') return String(error);
+  return 'unknown error';
 }

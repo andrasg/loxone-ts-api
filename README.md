@@ -35,7 +35,7 @@ It will also start enriching the received events with the associates `State` obj
 ### Finding controls and states
 
 ```ts
-const { controls, states } = await new LoxoneClient(ip, user, pass).find("controlname");
+const { controls, states } = await new LoxoneClient(ip, user, pass).find('controlname');
 ```
 
 Prints a table of matching controls and states with their UUIDs, category, room, control
@@ -72,8 +72,8 @@ When persistence is enabled:
 - `disconnect()` does not invalidate the token, unless `disconnect(false)` is called explicitly, which kills the token and removes it from the store
 
 ```ts
-const client = new LoxoneClient("192.168.1.253:80", "user", "pass", {
-  tokenType: "app",
+const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
+  tokenType: 'app',
   tokenPersistenceEnabled: true,
 });
 ```
@@ -90,38 +90,78 @@ When the Miniserver rejects authentication, `connect()` sets the state to `error
 | `passwordLoginRefused`   | password-only login refused, a token is needed (467)                                      |
 | `failed`                 | any other failure, e.g. the Miniserver is starting                                        |
 
-Login codes and password changes are not supported by the client. A user requiring them can still authenticate with an existing token (supplied to `connect()` or persisted), as token logins never need a code.
+Password changes are not supported by the client. Login codes are supported with the `mfaCodeProvider` option, see [Multi-Factor Authentication](#multi-factor-authentication). Without it, a user requiring a login code can still authenticate with an existing token (supplied to `connect()` or persisted), as token logins never need a code.
 
 Only `failed` errors are retried by auto-reconnect. For all other kinds auto-reconnect is paused until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
 
 ```ts
-client.on("authentication_failed", (error) => {
+client.on('authentication_failed', (error) => {
   log.error(`${error.kind}: ${error.message}`);
 });
 ```
 
+### Multi-Factor Authentication
+
+Since Config 17.2 users can require a login code that the Miniserver sends by email when a token is acquired with the password. Set `clientOptions.mfaCodeProvider` to supply it. When the Miniserver asks for a code (460) or rejects a code (463-465), `connect()` closes the connection, sets the state to `waitingForMfaCode` and calls the provider. Once it resolves with the code, `connect()` acquires the token with it on a new connection.
+
+The provider receives the masked email address (`to`), the code `length`, `attemptsLeft` after a wrong code, the `expiresAt` time taken from the Miniserver's `expiresIn` (10 minutes by default) and an `AbortSignal`. The signal is aborted when the code expires or `disconnect()` is called. An expired code, or a provider that rejects or returns an invalid code, fails with an `mfaRequired` `LoxoneAuthError`, which pauses auto-reconnect.
+
+`fileMfaCodeProvider(path)` waits for the code to be written to a file, useful for headless setups like Docker. It removes any existing file before waiting, so a stale code is never used, and removes the file once read:
+
+```ts
+import LoxoneClient, { fileMfaCodeProvider } from 'loxone-ts-api';
+
+const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
+  tokenType: 'app',
+  tokenPersistenceEnabled: true,
+  mfaCodeProvider: fileMfaCodeProvider('/data/mfa-code'),
+});
+```
+
+```sh
+docker exec my-container sh -c 'echo 123456 > /data/mfa-code'
+```
+
+A custom provider, e.g. prompting on the console:
+
+```ts
+import { createInterface } from 'node:readline/promises';
+
+const mfaCodeProvider = async ({ to, signal }) => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await rl.question(`Login code sent to ${to}: `, { signal });
+  } finally {
+    rl.close();
+  }
+};
+```
+
+Enable token persistence along with it, so a code is only needed when no valid token is stored.
+
 ## Usage examples
 
 ```ts
-import { AnsiLogger, LogLevel, TimestampFormat } from "node-ansi-logger";
-import LoxoneClient from "./LoxoneClient.js";
+import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
 
-let log = new AnsiLogger({ logName: "workbench", logTimestampFormat: TimestampFormat.TIME_MILLIS });
+import LoxoneClient from './LoxoneClient.js';
+
+let log = new AnsiLogger({ logName: 'workbench', logTimestampFormat: TimestampFormat.TIME_MILLIS });
 
 // instantiate the client
-let client = new LoxoneClient("192.168.1.253:80", "user", "pass");
+let client = new LoxoneClient('192.168.1.253:80', 'user', 'pass');
 
 // alternatively use MAC address to use Loxone Remote Connect
-let client = new LoxoneClient("AA:BB:CC:DD:EE:FF", "user", "pass");
+let client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass');
 
 // sets log level to debug for more verbose logging
 client.setLogLevel(LogLevel.DEBUG);
 
 // subscribe to basic events
-client.on("disconnected", () => {
-  log.warn("Loxone client disconnected");
+client.on('disconnected', () => {
+  log.warn('Loxone client disconnected');
 });
-client.on("error", (error) => {
+client.on('error', (error) => {
   log.error(`Loxone client error: ${error.message}`, error);
 });
 
@@ -138,10 +178,10 @@ await client.disconnect(true);
 await client.connect(token);
 
 // sets a switch to on
-await client.control("90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9", "on");
+await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
 
 // subscribe to Loxone value updates
-client.on("event_value", (event) => {
+client.on('event_value', (event) => {
   log.info(`Received value event: ${event.uuid.stringValue}`);
   log.info(`  Room: ${event.state?.parentControl?.room?.name}`);
   log.info(`  Control: ${event.state?.parentControl?.name}`);
@@ -188,20 +228,21 @@ Key entrypoint to the module.
 
 #### Parameters
 
-| parameter                             | description                                                                                                                 |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| address                               | IP address, hostname, URL or MAC address of the Loxone Miniserver                                                           |
-| username                              | username to use                                                                                                             |
-| password                              | password for the user                                                                                                       |
-| clientOptions.autoReconnectEnabled    | optional parameter to override the default behavior of automatically reconnecting on failure/disconnection                  |
-| clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                       |
-| clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                         |
-| clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                   |
-| clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                        |
-| clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication |
-| clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)              |
-| clientOptions.tokenPersistenceEnabled | optional parameter to persist the token on disk and reuse it across connections, defaults to `false`                        |
-| clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory  |
+| parameter                             | description                                                                                                                             |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| address                               | IP address, hostname, URL or MAC address of the Loxone Miniserver                                                                       |
+| username                              | username to use                                                                                                                         |
+| password                              | password for the user                                                                                                                   |
+| clientOptions.autoReconnectEnabled    | optional parameter to override the default behavior of automatically reconnecting on failure/disconnection                              |
+| clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                   |
+| clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                     |
+| clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                               |
+| clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                    |
+| clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication             |
+| clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)                          |
+| clientOptions.tokenPersistenceEnabled | optional parameter to persist the token on disk and reuse it across connections, defaults to `false`                                    |
+| clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory              |
+| clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](#multi-factor-authentication) |
 
 Instantiating a `LoxoneClient` instance does not trigger any network communication.
 
@@ -352,10 +393,10 @@ only logged errors and resolved. Callers must now handle their rejected promises
 The successful return type remains `Promise<TextMessage>`.
 
 ```ts
-import LoxoneClient, { LoxoneControlError } from "loxone-ts-api";
+import LoxoneClient, { LoxoneControlError } from 'loxone-ts-api';
 
 try {
-  await client.control("90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9", "on");
+  await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
 } catch (error) {
   if (error instanceof LoxoneControlError) {
     console.error(error.message, error.response.code, error.response.value);
@@ -392,8 +433,8 @@ retry. Calls made while the client is connecting/reconnecting reject if they nee
 a connection. Connection, download and parsing failures are logged and reject the promise.
 
 ```ts
-await new LoxoneClient(ip, user, pass).find("*"); // Print all controls and states.
-const { states } = await client.find("kitchen"); // Reuse an existing client.
+await new LoxoneClient(ip, user, pass).find('*'); // Print all controls and states.
+const { states } = await client.find('kitchen'); // Reuse an existing client.
 ```
 
 ### `LoxoneClient.setLogLevel()`
@@ -546,6 +587,7 @@ Fires when the `LoxoneClient` changes its state. Possible states are:
 - connecting
 - connected
 - authenticating
+- waitingForMfaCode
 - authenticated
 - ready
 - reconnecting

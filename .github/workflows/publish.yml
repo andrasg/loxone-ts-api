@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to publish (for example: v1.3.3)"
+        description: 'Release tag to publish (for example: v1.3.3)'
         required: true
       prerelease:
         description: Publish with prerelease dist-tag logic
@@ -21,20 +21,19 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-  
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || format('refs/tags/{0}', github.event.release.tag_name) }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: '24.x'
           registry-url: 'https://registry.npmjs.org'
-          cache: npm
-            
+
       - name: Resolve release metadata
         id: get_version
         run: |
@@ -64,9 +63,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-    
+
       - name: Build the project
         run: npm run build
+
+      - name: Run tests
+        run: node --test test/*.test.mjs
 
       - name: Determine npm dist-tag
         id: determine_dist_tag

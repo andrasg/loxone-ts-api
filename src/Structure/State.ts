@@ -1,6 +1,6 @@
-import type { LoxoneEvent } from "../LoxoneEvents/LoxoneEvent.js";
-import type UUID from "../WebSocketMessages/UUID.js";
-import type Control from "./Control.js";
+import type { LoxoneEvent } from '../LoxoneEvents/LoxoneEvent.js';
+import type UUID from '../WebSocketMessages/UUID.js';
+import type Control from './Control.js';
 
 class State {
   uuid: UUID;

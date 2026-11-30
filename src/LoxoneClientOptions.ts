@@ -1,37 +1,45 @@
-import path from "node:path";
-import { LogLevel } from "node-ansi-logger";
+import path from 'node:path';
+
+import { LogLevel } from 'node-ansi-logger';
+
+import type { LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 
 /**
  * Type of token to request from the Miniserver.
  * - "web": short lived token (permission 2), intended for web interfaces
  * - "app": long lived token (permission 4), intended for apps
  */
-type LoxoneTokenType = "web" | "app";
+type LoxoneTokenType = 'web' | 'app';
 
 /**
  * Options for configuring the LoxoneClient
- * @param autoReconnectEnabled Whether to enable automatic reconnection
- * @param keepAliveEnabled Whether to enable keep-alive
- * @param messageLogEnabled Whether to enable message logging
- * @param logAllEvents Whether to log all events even when using a UUID watch list
- * @param logLevel The logging level for the LoxoneClient
- * @param maintainLatestEvents Whether to maintain the latest event for each state
- * @param clientUuid The UUID of the client, defaults to '11fecda8-c89a-48fb-8209-45ed851e81c7'
- * @param tokenType The type of token to request, "web" (short lived) or "app" (long lived), defaults to "web"
- * @param tokenPersistenceEnabled Whether to persist the token on disk and reuse it across connections, defaults to false
- * @param tokenPersistencePath Directory used for token persistence, defaults to '.loxone-ts-api' in the current working directory
  */
 class LoxoneClientOptions {
+  /** Whether to enable automatic reconnection */
   public autoReconnectEnabled: boolean;
+  /** Whether to enable keep-alive */
   public keepAliveEnabled: boolean;
+  /** Whether to enable message logging */
   public messageLogEnabled: boolean;
+  /** Whether to log all events even when using a UUID watch list */
   public logAllEvents: boolean;
+  /** The logging level for the LoxoneClient */
   public logLevel: LogLevel;
+  /** Whether to maintain the latest event for each state */
   public maintainLatestEvents: boolean;
+  /** The UUID of the client, defaults to '11fecda8-c89a-48fb-8209-45ed851e81c7' */
   public clientUuid: string;
+  /** The type of token to request, "web" (short lived) or "app" (long lived), defaults to "web" */
   public tokenType: LoxoneTokenType;
+  /** Whether to persist the token on disk and reuse it across connections, defaults to false */
   public tokenPersistenceEnabled: boolean;
+  /** Directory used for token persistence, defaults to '.loxone-ts-api' in the current working directory */
   public tokenPersistencePath: string;
+  /**
+   * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path).
+   * When omitted, users requiring a login code can only authenticate with an existing token
+   */
+  public mfaCodeProvider: LoxoneMfaCodeProvider | undefined;
 
   constructor(options: Partial<LoxoneClientOptions> = {}) {
     this.logLevel = options.logLevel ?? LogLevel.INFO;
@@ -40,14 +48,14 @@ class LoxoneClientOptions {
     this.messageLogEnabled = options.messageLogEnabled ?? true;
     this.logAllEvents = options.logAllEvents ?? false;
     this.maintainLatestEvents = options.maintainLatestEvents ?? true;
-    this.clientUuid = options.clientUuid ?? "11fecda8-c89a-48fb-8209-45ed851e81c7";
-    this.tokenType = options.tokenType ?? "web";
-    if (this.tokenType !== "web" && this.tokenType !== "app") {
+    this.clientUuid = options.clientUuid ?? '11fecda8-c89a-48fb-8209-45ed851e81c7';
+    this.tokenType = options.tokenType ?? 'web';
+    if (this.tokenType !== 'web' && this.tokenType !== 'app') {
       throw new Error(`Invalid tokenType '${String(this.tokenType)}', expected 'web' or 'app'`);
     }
     this.tokenPersistenceEnabled = options.tokenPersistenceEnabled ?? false;
-    this.tokenPersistencePath =
-      options.tokenPersistencePath ?? path.join(process.cwd(), ".loxone-ts-api");
+    this.tokenPersistencePath = options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api');
+    this.mfaCodeProvider = options.mfaCodeProvider;
   }
 }
 

@@ -1,5 +1,5 @@
-import type State from "../Structure/State.js";
-import { LoxoneEvent } from "./LoxoneEvent.js";
+import type State from '../Structure/State.js';
+import { LoxoneEvent } from './LoxoneEvent.js';
 
 abstract class LoxoneEnrichableEvent extends LoxoneEvent {
   state: State | undefined;

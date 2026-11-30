@@ -1,5 +1,6 @@
-import { createCipheriv, randomBytes } from "node:crypto";
-import type Auth from "./Auth.js";
+import { createCipheriv, randomBytes } from 'node:crypto';
+
+import type Auth from './Auth.js';
 
 class CommandEncryption {
   auth: Auth;
@@ -31,7 +32,7 @@ class CommandEncryption {
       this.current_salt = this.generate_salt();
       salt_part = `nextSalt/${oldSalt}/${this.current_salt}`;
     }
-    const enc_part = this.cipher(`${salt_part}/${command}`, "base64");
+    const enc_part = this.cipher(`${salt_part}/${command}`, 'base64');
 
     return `jdev/sys/enc/${encodeURIComponent(enc_part)}`;
   }
@@ -56,15 +57,15 @@ class CommandEncryption {
   //     return data.replace(/\x00+[\s\S]*$/, "");
   // };
 
-  private cipher(data: string, out_enc: "base64"): string {
-    const cipher = createCipheriv("aes-256-cbc", this.key, this.iv);
-    let enc_data = cipher.update(data + "\0", "utf-8", out_enc);
+  private cipher(data: string, out_enc: 'base64'): string {
+    const cipher = createCipheriv('aes-256-cbc', this.key, this.iv);
+    let enc_data = cipher.update(data + '\0', 'utf-8', out_enc);
     enc_data += cipher.final(out_enc);
     return enc_data;
   }
 
   private generate_salt(): string {
-    return encodeURIComponent(randomBytes(this.saltBytes).toString("hex"));
+    return encodeURIComponent(randomBytes(this.saltBytes).toString('hex'));
   }
 }
 

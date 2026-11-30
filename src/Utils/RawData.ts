@@ -1,4 +1,4 @@
-import type { WebSocket } from "ws";
+import type { WebSocket } from 'ws';
 
 // WebSocket.RawData is Buffer | ArrayBuffer | Buffer[], normalize it to a single Buffer
 export function rawDataToBuffer(raw: WebSocket.RawData): Buffer {
@@ -7,6 +7,6 @@ export function rawDataToBuffer(raw: WebSocket.RawData): Buffer {
   return Buffer.from(raw);
 }
 
-export function rawDataToString(raw: WebSocket.RawData, encoding: BufferEncoding = "utf8"): string {
+export function rawDataToString(raw: WebSocket.RawData, encoding: BufferEncoding = 'utf8'): string {
   return rawDataToBuffer(raw).toString(encoding);
 }

@@ -1,4 +1,4 @@
-import UUID from "../WebSocketMessages/UUID.js";
+import UUID from '../WebSocketMessages/UUID.js';
 
 abstract class LoxoneEvent {
   uuid: UUID;

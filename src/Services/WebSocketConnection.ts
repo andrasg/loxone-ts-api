@@ -1,19 +1,21 @@
-import { WebSocket } from "ws";
-import FileMessage from "../WebSocketMessages/FileMessage.js";
-import TextMessage from "../WebSocketMessages/TextMessage.js";
-import MessageType from "../WebSocketMessages/MessageType.js";
-import type { LoxoneEvent, LoxoneEventCtor } from "../LoxoneEvents/LoxoneEvent.js";
-import LoxoneWeatherEvent from "../LoxoneEvents/LoxoneWeatherEvent.js";
-import LoxoneDayTimerEvent from "../LoxoneEvents/LoxoneDayTimerEvent.js";
-import LoxoneTextEvent from "../LoxoneEvents/LoxoneTextEvent.js";
-import LoxoneValueEvent from "../LoxoneEvents/LoxoneValueEvent.js";
-import EventEmitter from "node:events";
-import ParsedHeader from "../WebSocketMessages/ParsedHeader.js";
-import type LoxoneClient from "../LoxoneClient.js";
-import { type AnsiLogger, GREY } from "node-ansi-logger";
-import { maskEnc } from "../Utils/Masker.js";
-import { rawDataToString } from "../Utils/RawData.js";
-import type WebSocketConnectionEvents from "./WebSocketConnectionEvents.js";
+import EventEmitter from 'node:events';
+
+import { type AnsiLogger, GREY } from 'node-ansi-logger';
+import { WebSocket } from 'ws';
+
+import type LoxoneClient from '../LoxoneClient.js';
+import LoxoneDayTimerEvent from '../LoxoneEvents/LoxoneDayTimerEvent.js';
+import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.js';
+import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
+import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
+import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import { maskEnc } from '../Utils/Masker.js';
+import { rawDataToString } from '../Utils/RawData.js';
+import FileMessage from '../WebSocketMessages/FileMessage.js';
+import MessageType from '../WebSocketMessages/MessageType.js';
+import ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
+import TextMessage from '../WebSocketMessages/TextMessage.js';
+import type WebSocketConnectionEvents from './WebSocketConnectionEvents.js';
 
 // Generic pending queue entry for text/file command promises
 interface PendingQueueEntry<T extends FileMessage | TextMessage> {
@@ -44,16 +46,11 @@ class WebSocketConnection extends EventEmitter {
   private COMMAND_TIMEOUT: number;
   private KEEPALIVE_INTERVAL_MS = 15000;
   private KEEPALIVE_COMMAND_TIMEOUT_MS = 5000;
-  private lastFilenameRequested = "";
+  private lastFilenameRequested = '';
   private log: AnsiLogger;
   private messageLog: boolean;
 
-  constructor(
-    loxoneClient: LoxoneClient,
-    log: AnsiLogger,
-    commandTimeout: number,
-    messageLog: boolean,
-  ) {
+  constructor(loxoneClient: LoxoneClient, log: AnsiLogger, commandTimeout: number, messageLog: boolean) {
     super();
     this.loxoneClient = loxoneClient;
     this.COMMAND_TIMEOUT = commandTimeout;
@@ -64,27 +61,25 @@ class WebSocketConnection extends EventEmitter {
   async connect(baseUrl: URL): Promise<void> {
     this.baseUrl = baseUrl;
     if (!this.baseUrl) {
-      throw new Error("Base URL is not set, cannot get public key");
+      throw new Error('Base URL is not set, cannot get public key');
     }
-    const wsUrl = new URL("ws/rfc6455", this.baseUrl);
-    wsUrl.protocol = this.baseUrl.protocol === "https:" ? "wss:" : "ws:";
-    this.ws = new WebSocket(wsUrl, "remotecontrol");
-    this.ws.on("open", () => {
-      this.emit("connected");
+    const wsUrl = new URL('ws/rfc6455', this.baseUrl);
+    wsUrl.protocol = this.baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+    this.ws = new WebSocket(wsUrl, 'remotecontrol');
+    this.ws.on('open', () => {
+      this.emit('connected');
     });
-    this.ws.on("close", (code: number, reason: Buffer) => {
-      this.cleanupAfterDisconnectOrError(
-        `Closed with code ${code}, reason: ${reason.toString("utf8")}`,
-      );
+    this.ws.on('close', (code: number, reason: Buffer) => {
+      this.cleanupAfterDisconnectOrError(`Closed with code ${code}, reason: ${reason.toString('utf8')}`);
     });
-    this.ws.on("error", (error: Error) => {
+    this.ws.on('error', (error: Error) => {
       this.cleanupAfterDisconnectOrError(`Closed with error: ${error.message}`);
     });
-    this.ws.on("message", this.handleMessage.bind(this));
+    this.ws.on('message', this.handleMessage.bind(this));
 
     return new Promise((resolve, reject) => {
-      this.ws?.on("open", resolve);
-      this.ws?.on("error", reject);
+      this.ws?.on('open', resolve);
+      this.ws?.on('error', reject);
     });
   }
 
@@ -103,12 +98,12 @@ class WebSocketConnection extends EventEmitter {
 
     try {
       // send unencrypted keepalive and wait for response or timeout
-      await this.sendUnencryptedTextCommand("keepalive", this.KEEPALIVE_COMMAND_TIMEOUT_MS);
+      await this.sendUnencryptedTextCommand('keepalive', this.KEEPALIVE_COMMAND_TIMEOUT_MS);
       // if resolved, we'll get a keepalive header handled in handleMessage
     } catch (err) {
-      this.log.error("Keepalive command failed or timed out, disconnecting", err);
+      this.log.error('Keepalive command failed or timed out, disconnecting', err);
       // on error (including timeout) perform disconnect procedure
-      this.cleanupAfterDisconnectOrError("Keepalive command failed or timed out");
+      this.cleanupAfterDisconnectOrError('Keepalive command failed or timed out');
     }
   }
 
@@ -145,22 +140,22 @@ class WebSocketConnection extends EventEmitter {
       }
       this.ws = undefined;
     }
-    this.emit("disconnected", reason);
+    this.emit('disconnected', reason);
   }
 
   handleMessage(data: WebSocket.RawData, isBinary: boolean): void {
     switch (this.nextExpectedMessageType) {
       case MessageType.HEADER: {
         if (!isBinary) {
-          throw new Error("Expected binary data for header");
+          throw new Error('Expected binary data for header');
         }
         const header = ParsedHeader.fromWsMessage(data, isBinary);
         // treat keepalive headers as a keepalive response
         if (header.messageType === MessageType.KEEPALIVE) {
-          const idx = this.findCommandQueueEntryIndex("keepalive");
+          const idx = this.findCommandQueueEntryIndex('keepalive');
           if (idx === -1) {
             // No matching promise — emit event for consumers
-            this.emit("keepalive", header);
+            this.emit('keepalive', header);
           } else {
             const entry = this.commandQueue.splice(idx, 1)[0];
             clearTimeout(entry.timer);
@@ -171,18 +166,18 @@ class WebSocketConnection extends EventEmitter {
 
         // this.messageLogger.debug(`  Received header with message type ${MessageType[header.messageType]}, estimated = ${header.isEstimated}`);
 
-        this.emit("header", header);
+        this.emit('header', header);
         this.nextExpectedMessageType = header.getNextExpectedMessageType();
         break;
       }
       case MessageType.TEXT: {
         if (isBinary) {
-          throw new Error("Expected non-binary data for text");
+          throw new Error('Expected non-binary data for text');
         }
         const textMessage = new TextMessage(rawDataToString(data));
         if (this.messageLog) this.log.info(`  Received text message: ${textMessage.toString()}`);
         if (!textMessage.control) {
-          this.emit("text_message", textMessage);
+          this.emit('text_message', textMessage);
           this.nextExpectedMessageType = MessageType.HEADER;
           break;
         }
@@ -190,7 +185,7 @@ class WebSocketConnection extends EventEmitter {
         const idx = this.findCommandQueueEntryIndex(textMessage.control);
         if (idx === -1) {
           // No matching promise — emit event for consumers
-          this.emit("text_message", textMessage);
+          this.emit('text_message', textMessage);
         } else {
           const entry = this.commandQueue.splice(idx, 1)[0];
           clearTimeout(entry.timer);
@@ -210,7 +205,7 @@ class WebSocketConnection extends EventEmitter {
         const idx = this.findCommandQueueEntryIndex(fileMessage.filename);
         if (idx === -1) {
           // No matching promise — emit event for consumers
-          this.emit("file_message", fileMessage);
+          this.emit('file_message', fileMessage);
         } else {
           const entry = this.commandQueue.splice(idx, 1)[0];
           clearTimeout(entry.timer);
@@ -223,25 +218,25 @@ class WebSocketConnection extends EventEmitter {
       }
       case MessageType.ETABLE_VALUES: {
         const events = this.parseEventTables(LoxoneValueEvent, data, isBinary);
-        this.emit("event_table_values", events);
+        this.emit('event_table_values', events);
         this.nextExpectedMessageType = MessageType.HEADER;
         break;
       }
       case MessageType.ETABLE_TEXT: {
         const events = this.parseEventTables(LoxoneTextEvent, data, isBinary);
-        this.emit("event_table_text", events);
+        this.emit('event_table_text', events);
         this.nextExpectedMessageType = MessageType.HEADER;
         break;
       }
       case MessageType.ETABLE_DAYTIMER: {
         const events = this.parseEventTables(LoxoneDayTimerEvent, data, isBinary);
-        this.emit("event_table_day_timer", events);
+        this.emit('event_table_day_timer', events);
         this.nextExpectedMessageType = MessageType.HEADER;
         break;
       }
       case MessageType.ETABLE_WEATHER: {
         const events = this.parseEventTables(LoxoneWeatherEvent, data, isBinary);
-        this.emit("event_table_weather", events);
+        this.emit('event_table_weather', events);
         this.nextExpectedMessageType = MessageType.HEADER;
         break;
       }
@@ -251,14 +246,10 @@ class WebSocketConnection extends EventEmitter {
     }
   }
 
-  private parseEventTables<T extends LoxoneEvent>(
-    ctorType: LoxoneEventCtor<T>,
-    raw: WebSocket.RawData,
-    isBinary: boolean,
-  ): T[] {
-    if (!isBinary) throw new Error("Expected binary data for event table");
+  private parseEventTables<T extends LoxoneEvent>(ctorType: LoxoneEventCtor<T>, raw: WebSocket.RawData, isBinary: boolean): T[] {
+    if (!isBinary) throw new Error('Expected binary data for event table');
     if (!Buffer.isBuffer(raw)) {
-      throw new Error("data is not buffer");
+      throw new Error('data is not buffer');
     }
 
     // loop through raw data
@@ -272,35 +263,22 @@ class WebSocketConnection extends EventEmitter {
     return items;
   }
 
-  async sendEncryptedTextCommand(
-    command: string,
-    timeoutMs: number = this.COMMAND_TIMEOUT,
-  ): Promise<TextMessage> {
+  async sendEncryptedTextCommand(command: string, timeoutMs: number = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     return this.sendCommand<TextMessage>(command, true, timeoutMs);
   }
 
-  async sendUnencryptedTextCommand(
-    command: string,
-    timeoutMs: number = this.COMMAND_TIMEOUT,
-  ): Promise<TextMessage> {
+  async sendUnencryptedTextCommand(command: string, timeoutMs: number = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     return this.sendCommand<TextMessage>(command, false, timeoutMs);
   }
 
-  async sendUnencryptedFileCommand(
-    filename: string,
-    timeoutMs: number = this.COMMAND_TIMEOUT,
-  ): Promise<FileMessage> {
+  async sendUnencryptedFileCommand(filename: string, timeoutMs: number = this.COMMAND_TIMEOUT): Promise<FileMessage> {
     this.lastFilenameRequested = filename;
     return this.sendCommand<FileMessage>(filename, false, timeoutMs);
   }
 
-  async sendCommand<T extends FileMessage | TextMessage>(
-    command: string,
-    encrypt = false,
-    timeoutMs: number = this.COMMAND_TIMEOUT,
-  ): Promise<T> {
+  async sendCommand<T extends FileMessage | TextMessage>(command: string, encrypt = false, timeoutMs: number = this.COMMAND_TIMEOUT): Promise<T> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error("Cannot send websocket command, readystate is not open");
+      throw new Error('Cannot send websocket command, readystate is not open');
     }
 
     return new Promise<T>((resolve, reject) => {
@@ -314,9 +292,7 @@ class WebSocketConnection extends EventEmitter {
 
       const commandDefinition = {
         originalCommand: command,
-        encryptedCommand: encrypt
-          ? this.loxoneClient.auth.commandEncryption.getEncryptedCommand(command)
-          : undefined,
+        encryptedCommand: encrypt ? this.loxoneClient.auth.commandEncryption.getEncryptedCommand(command) : undefined,
       };
 
       // enqueue the pending command
@@ -331,13 +307,10 @@ class WebSocketConnection extends EventEmitter {
       // finally, send the command string over the websocket
       try {
         if (commandDefinition.encryptedCommand) {
-          if (this.messageLog)
-            this.log.info(
-              `Sending encrypted command ${command} ${GREY}(${maskEnc(commandDefinition.encryptedCommand)})`,
-            );
+          if (this.messageLog) this.log.info(`Sending encrypted command ${command} ${GREY}(${maskEnc(commandDefinition.encryptedCommand)})`);
           this.ws?.send(commandDefinition.encryptedCommand);
         } else {
-          if (command !== "keepalive") {
+          if (command !== 'keepalive') {
             if (this.messageLog) this.log.info(`Sending command ${command}`);
           }
           this.ws?.send(command);
@@ -355,48 +328,41 @@ class WebSocketConnection extends EventEmitter {
   }
 
   private findCommandQueueEntryIndex(command: string): number {
-    const i = this.commandQueue.findIndex(
-      (q) =>
+    const i = this.commandQueue.findIndex((q) => {
+      // the Miniserver echoes the command without its query string, e.g. getjwt without "?otp="
+      const originalWithoutQuery = q.command.originalCommand.split('?')[0];
+      return (
         (q.command.encryptedCommand &&
           // oxlint-disable-next-line typescript/prefer-nullish-coalescing
           decodeURIComponent(q.command.encryptedCommand) === command) ||
         (q.command.encryptedCommand &&
           // oxlint-disable-next-line typescript/prefer-nullish-coalescing
-          decodeURIComponent(q.command.encryptedCommand).replace("jdev", "dev") === command) ||
+          decodeURIComponent(q.command.encryptedCommand).replace('jdev', 'dev') === command) ||
         q.command.originalCommand === command ||
-        q.command.originalCommand.replace("jdev", "dev") === command,
-    );
+        q.command.originalCommand.replace('jdev', 'dev') === command ||
+        originalWithoutQuery === command ||
+        originalWithoutQuery.replace('jdev', 'dev') === command
+      );
+    });
     return i;
   }
 
-  override on<K extends keyof WebSocketConnectionEvents>(
-    event: K,
-    listener: WebSocketConnectionEvents[K],
-  ): this {
+  override on<K extends keyof WebSocketConnectionEvents>(event: K, listener: WebSocketConnectionEvents[K]): this {
     // oxlint-disable-next-line typescript/no-explicit-any
     return super.on(event, listener as (...args: any[]) => void);
   }
 
-  override once<K extends keyof WebSocketConnectionEvents>(
-    event: K,
-    listener: WebSocketConnectionEvents[K],
-  ): this {
+  override once<K extends keyof WebSocketConnectionEvents>(event: K, listener: WebSocketConnectionEvents[K]): this {
     // oxlint-disable-next-line typescript/no-explicit-any
     return super.once(event, listener as (...args: any[]) => void);
   }
 
-  override off<K extends keyof WebSocketConnectionEvents>(
-    event: K,
-    listener: WebSocketConnectionEvents[K],
-  ): this {
+  override off<K extends keyof WebSocketConnectionEvents>(event: K, listener: WebSocketConnectionEvents[K]): this {
     // oxlint-disable-next-line typescript/no-explicit-any
     return super.off(event, listener as (...args: any[]) => void);
   }
 
-  override emit<K extends keyof WebSocketConnectionEvents>(
-    event: K,
-    ...args: Parameters<WebSocketConnectionEvents[K]>
-  ): boolean {
+  override emit<K extends keyof WebSocketConnectionEvents>(event: K, ...args: Parameters<WebSocketConnectionEvents[K]>): boolean {
     return super.emit(event, ...args);
   }
 }

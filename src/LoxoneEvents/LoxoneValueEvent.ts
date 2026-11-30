@@ -1,5 +1,6 @@
-import { GREY, YELLOW } from "node-ansi-logger";
-import LoxoneEnrichableEvent from "./LoxoneEnrichableEvent.js";
+import { GREY, YELLOW } from 'node-ansi-logger';
+
+import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
 
 class LoxoneValueEvent extends LoxoneEnrichableEvent {
   typeName = LoxoneValueEvent.name;
@@ -17,13 +18,9 @@ class LoxoneValueEvent extends LoxoneEnrichableEvent {
 
   override toPath(): string {
     const parentControl = this.state?.parentControl;
-    const controlString = parentControl
-      ? `${parentControl.name}${GREY}/${YELLOW}${parentControl.name}`
-      : "unknown";
-    const roomString = parentControl?.room.name ?? "unknown";
-    return this.isEnriched
-      ? `${YELLOW}${roomString}${GREY}/${YELLOW}${controlString}${GREY}/${YELLOW}${this.state?.name}${GREY}`
-      : this.uuid.stringValue;
+    const controlString = parentControl ? `${parentControl.name}${GREY}/${YELLOW}${parentControl.name}` : 'unknown';
+    const roomString = parentControl?.room.name ?? 'unknown';
+    return this.isEnriched ? `${YELLOW}${roomString}${GREY}/${YELLOW}${controlString}${GREY}/${YELLOW}${this.state?.name}${GREY}` : this.uuid.stringValue;
   }
 
   override toString(): string {

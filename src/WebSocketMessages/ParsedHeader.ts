@@ -1,7 +1,8 @@
 // oxlint-disable no-bitwise
-import type { WebSocket } from "ws";
-import MessageType from "./MessageType.js";
-import WsBinHdr from "./WsBinHdr.js";
+import type { WebSocket } from 'ws';
+
+import MessageType from './MessageType.js';
+import WsBinHdr from './WsBinHdr.js';
 
 class ParsedHeader extends WsBinHdr {
   messageType: MessageType;
@@ -12,7 +13,7 @@ class ParsedHeader extends WsBinHdr {
 
     // parse message type
     const candidate = this.cIdentifier;
-    if (typeof MessageType[candidate] === "undefined") {
+    if (typeof MessageType[candidate] === 'undefined') {
       throw new Error(`Unknown header identifier: ${this.cIdentifier}`);
     }
     this.messageType = candidate;
@@ -56,7 +57,7 @@ class ParsedHeader extends WsBinHdr {
    */
   static fromBuffer(buf: Buffer, offset = 0): ParsedHeader {
     if (buf.length < offset + WsBinHdr.SIZE) {
-      throw new RangeError("Buffer too small to read WsBinHdr");
+      throw new RangeError('Buffer too small to read WsBinHdr');
     }
     const cBinType = buf.readUInt8(offset + 0);
     const cIdentifier = buf.readUInt8(offset + 1);
@@ -75,11 +76,11 @@ class ParsedHeader extends WsBinHdr {
    */
   static fromWsMessage(raw: WebSocket.RawData, isBinary: boolean): ParsedHeader {
     if (!isBinary) {
-      throw new TypeError("Expected binary data for ParsedHeader");
+      throw new TypeError('Expected binary data for ParsedHeader');
     }
 
     if (!Buffer.isBuffer(raw)) {
-      throw new TypeError("Expected Buffer for ParsedHeader");
+      throw new TypeError('Expected Buffer for ParsedHeader');
     }
 
     return ParsedHeader.fromBuffer(raw, 0);

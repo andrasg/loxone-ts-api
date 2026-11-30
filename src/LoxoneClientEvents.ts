@@ -1,11 +1,11 @@
-import type LoxoneClientState from "./LoxoneClientState.js";
-import type LoxoneTextEvent from "./LoxoneEvents/LoxoneTextEvent.js";
-import type LoxoneValueEvent from "./LoxoneEvents/LoxoneValueEvent.js";
-import type LoxoneDayTimerEvent from "./LoxoneEvents/LoxoneDayTimerEvent.js";
-import type LoxoneWeatherEvent from "./LoxoneEvents/LoxoneWeatherEvent.js";
-import type FileMessage from "./WebSocketMessages/FileMessage.js";
-import type TextMessage from "./WebSocketMessages/TextMessage.js";
-import type { LoxoneAuthError } from "./LoxoneAuthError.js";
+import type { LoxoneAuthError } from './LoxoneAuthError.js';
+import type LoxoneClientState from './LoxoneClientState.js';
+import type LoxoneDayTimerEvent from './LoxoneEvents/LoxoneDayTimerEvent.js';
+import type LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
+import type LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
+import type LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
+import type FileMessage from './WebSocketMessages/FileMessage.js';
+import type TextMessage from './WebSocketMessages/TextMessage.js';
 
 interface LoxoneClientEvents {
   connected: () => void;

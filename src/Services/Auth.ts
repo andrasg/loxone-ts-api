@@ -1,10 +1,12 @@
-import TokenHandler from "./TokenHandler.js";
-import type WebSocketConnection from "../Services/WebSocketConnection.js";
-import { constants, publicEncrypt } from "node:crypto";
-import CommandEncryption from "./CommandEncryption.js";
-import type { AnsiLogger } from "node-ansi-logger";
-import type { LoxoneClientOptions } from "../LoxoneClientOptions.js";
-import type TokenStore from "./TokenStore.js";
+import { constants, publicEncrypt } from 'node:crypto';
+
+import type { AnsiLogger } from 'node-ansi-logger';
+
+import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type WebSocketConnection from '../Services/WebSocketConnection.js';
+import CommandEncryption from './CommandEncryption.js';
+import TokenHandler from './TokenHandler.js';
+import type TokenStore from './TokenStore.js';
 
 class Auth {
   private password: string;
@@ -20,37 +22,22 @@ class Auth {
   commandEncryption: CommandEncryption;
   log: AnsiLogger;
 
-  constructor(
-    log: AnsiLogger,
-    connection: WebSocketConnection,
-    username: string,
-    password: string,
-    options: LoxoneClientOptions,
-    tokenStore?: TokenStore,
-  ) {
+  constructor(log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.connection = connection;
     this.username = username;
     this.password = password;
 
-    this.tokenHandler = new TokenHandler(
-      this,
-      log,
-      this.connection,
-      this.username,
-      this.password,
-      options,
-      tokenStore,
-    );
+    this.tokenHandler = new TokenHandler(this, log, this.connection, this.username, this.password, options, tokenStore);
     this.commandEncryption = new CommandEncryption(this);
   }
 
-  async authenticate(baseUrl: URL, existingToken?: string): Promise<void> {
+  async authenticate(baseUrl: URL, existingToken?: string, otpCode?: string): Promise<void> {
     this.baseUrl = baseUrl;
 
     // 1. get public key
     await this.getPublicKey();
-    if (!this.publicKey) throw new Error("Public key is missing");
+    if (!this.publicKey) throw new Error('Public key is missing');
 
     // 2. verify public key
     // TODO
@@ -60,9 +47,9 @@ class Auth {
     // 4. generate IV - done in CommandEncryption constructor
 
     // 5. encrypt key+iv with public key
-    const payload = `${this.commandEncryption.key.toString("hex")}:${this.commandEncryption.iv.toString("hex")}`;
+    const payload = `${this.commandEncryption.key.toString('hex')}:${this.commandEncryption.iv.toString('hex')}`;
     const encrypted = publicEncrypt(this.publicKey, Buffer.from(payload));
-    this.sessionKey = encrypted.toString("base64");
+    this.sessionKey = encrypted.toString('base64');
 
     // 6. exchange session key
     const keyExchangeCommand = `jdev/sys/keyexchange/${this.sessionKey}`;
@@ -73,30 +60,30 @@ class Auth {
 
     // 7. generate random salt - done in constructor
 
-    // 8. auth with existing token, persisted token or acquire token
-    if (existingToken) {
+    // 8. auth with existing token, persisted token or acquire token, the login code is only used for acquiring
+    if (otpCode) {
+      await this.tokenHandler.acquireToken(otpCode);
+    } else if (existingToken) {
       await this.tokenHandler.authenticateWithToken(existingToken);
     } else if (!(await this.tokenHandler.authenticateWithPersistedToken())) {
       await this.tokenHandler.acquireToken();
     }
 
-    this.log.info("Authentication complete");
+    this.log.info('Authentication complete');
   }
 
   private async getPublicKey(): Promise<void> {
     if (!this.baseUrl) {
-      throw new Error("Base URL is not set, cannot get public key");
+      throw new Error('Base URL is not set, cannot get public key');
     }
-    const response = await fetch(new URL("jdev/sys/getcertificate", this.baseUrl));
+    const response = await fetch(new URL('jdev/sys/getcertificate', this.baseUrl));
     this.parsePublicKey(await response.text());
   }
 
   private parsePublicKey(message: string): void {
-    const certBlocks = message.match(
-      /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
-    );
+    const certBlocks = message.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
     if (certBlocks === null || certBlocks?.length === 0) {
-      throw new Error("No public key found in getPublicKey response");
+      throw new Error('No public key found in getPublicKey response');
     }
     const leafCert = certBlocks[certBlocks.length - 1];
     this.publicKey = {
@@ -117,7 +104,7 @@ class Auth {
 
     // server returns the key as a hex-encoded string; convert to raw bytes
     const serverKeyHex = getKeyResponse.value.key;
-    this.userKey = Buffer.from(serverKeyHex, "hex");
+    this.userKey = Buffer.from(serverKeyHex, 'hex');
     this.userSalt = getKeyResponse.value.salt;
     this.userHashAlg = getKeyResponse.value.hashAlg;
   }
