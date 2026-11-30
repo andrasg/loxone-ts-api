@@ -122,19 +122,20 @@ const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
 docker exec my-container sh -c 'echo 123456 > /data/mfa-code'
 ```
 
-A custom provider, e.g. prompting on the console:
+`consoleMfaCodeProvider()` prompts for the code on the command line, useful for interactive scripts. It prompts again until a valid code is entered and stops waiting when the code expires, `disconnect()` is called or the input ends. It reads from `process.stdin` and writes to `process.stdout` unless other `input` and `output` streams are passed:
 
 ```ts
-import { createInterface } from 'node:readline/promises';
+import LoxoneClient, { consoleMfaCodeProvider } from 'loxone-ts-api';
 
-const mfaCodeProvider = async ({ to, signal }) => {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return await rl.question(`Login code sent to ${to}: `, { signal });
-  } finally {
-    rl.close();
-  }
-};
+const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
+  mfaCodeProvider: consoleMfaCodeProvider(),
+});
+```
+
+A custom provider is an async function resolving with the code:
+
+```ts
+const mfaCodeProvider = async ({ to, signal }) => fetchCodeFromSomewhere(to, signal);
 ```
 
 Enable token persistence along with it, so a code is only needed when no valid token is stored.

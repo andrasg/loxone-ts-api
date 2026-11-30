@@ -3,11 +3,12 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient, { fileMfaCodeProvider, LoxoneAuthError } from '../dist/LoxoneClient.js';
+import LoxoneClient, { consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError } from '../dist/LoxoneClient.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';
@@ -527,6 +528,31 @@ void test('file provider ignores stale and invalid codes and removes the file', 
   const waiting = provider({ expiresAt: new Date(), signal: abort.signal, log: () => null });
   abort.abort();
   await assert.rejects(waiting, { name: 'AbortError' });
+});
+
+void test('consoleMfaCodeProvider prompts until a valid login code is entered', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let written = '';
+  output.on('data', (chunk) => (written += chunk));
+  const request = { length: 6, to: 'a***@example.com', expiresAt: new Date(Date.now() + 60_000), attemptsLeft: 2, log: () => null };
+  const provider = consoleMfaCodeProvider({ input, output });
+
+  const code = provider({ ...request, signal: new AbortController().signal });
+  // piped input arrives at once
+  input.write('12345\n 123456 \n');
+  assert.equal(await code, '123456');
+  assert.match(written, /Login code sent to a\*\*\*@example\.com .*2 attempts left\): /);
+  assert.match(written, /Invalid login code, expected 6 digits/);
+
+  const abort = new AbortController();
+  const waiting = provider({ ...request, signal: abort.signal });
+  abort.abort();
+  await assert.rejects(waiting, { name: 'AbortError' });
+
+  const ended = provider({ ...request, signal: new AbortController().signal });
+  input.end();
+  await assert.rejects(ended, /Input closed before a login code was entered/);
 });
 
 void test('a response is matched to its command when the Miniserver drops the query string', async () => {

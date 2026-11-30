@@ -36,7 +36,7 @@ class LoxoneClientOptions {
   /** Directory used for token persistence, defaults to '.loxone-ts-api' in the current working directory */
   public tokenPersistencePath: string;
   /**
-   * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path).
+   * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path) or consoleMfaCodeProvider().
    * When omitted, users requiring a login code can only authenticate with an existing token
    */
   public mfaCodeProvider: LoxoneMfaCodeProvider | undefined;
