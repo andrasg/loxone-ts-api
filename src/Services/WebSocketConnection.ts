@@ -130,6 +130,15 @@ class WebSocketConnection extends EventEmitter {
   }
 
   cleanupAfterDisconnectOrError(reason: string): void {
+    this.close(reason);
+    this.emit('disconnected', reason);
+  }
+
+  /**
+   * Closes the connection without emitting "disconnected", e.g. when it is closed as part of authenticating
+   * @param {string} reason The reason pending commands are rejected with
+   */
+  close(reason: string): void {
     // stop keepalive timers immediately when intentionally disconnecting
     this.stopKeepAlive();
     this.cleanCommandQueueAndRejectPromises(reason);
@@ -140,7 +149,6 @@ class WebSocketConnection extends EventEmitter {
       }
       this.ws = undefined;
     }
-    this.emit('disconnected', reason);
   }
 
   handleMessage(data: WebSocket.RawData, isBinary: boolean): void {

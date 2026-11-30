@@ -105,7 +105,7 @@ client.on('authentication_failed', (error) => {
 
 ### Multi-Factor Authentication
 
-Since Config 17.2 users can require a login code that the Miniserver sends by email when a token is acquired with the password. Set `clientOptions.mfaCodeProvider` to supply it. When the Miniserver asks for a code (460) or rejects a code (463-465), `connect()` closes the connection, sets the state to `waitingForMfaCode` and calls the provider. Once it resolves with the code, `connect()` acquires the token with it on a new connection.
+Since Config 17.2 users can require a login code that the Miniserver sends by email when a token is acquired with the password. Set `clientOptions.mfaCodeProvider` to supply it. When the Miniserver asks for a code (460) or rejects a code (463-465), `connect()` closes the connection (without emitting `disconnected`), sets the state to `waitingForMfaCode` and calls the provider. Once it resolves with the code, `connect()` acquires the token with it on a new connection.
 
 The provider receives the masked email address (`to`), the code `length`, `attemptsLeft` after a wrong code, the `expiresAt` time taken from the Miniserver's `expiresIn` (10 minutes by default) and an `AbortSignal`. The signal is aborted when the code expires or `disconnect()` is called. An expired code, or a provider that rejects or returns an invalid code, fails with an `mfaRequired` `LoxoneAuthError`, which pauses auto-reconnect.
 

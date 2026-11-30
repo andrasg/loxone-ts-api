@@ -236,7 +236,7 @@ class LoxoneClient extends EventEmitter {
 
     // the Miniserver closes the websocket after the response, the code is sent on a new connection
     this.autoReconnect.suspend();
-    this.webSocketConnection.cleanupAfterDisconnectOrError('Multi-Factor Authentication login code required');
+    this.webSocketConnection.close('Multi-Factor Authentication login code required');
     this.setState(LoxoneClientState.waitingForMfaCode);
 
     const otp = error.otp ?? {};

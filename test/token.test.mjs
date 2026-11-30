@@ -428,10 +428,15 @@ void test('connect acquires the token with the login code on a new connection', 
   });
   const states = [];
   client.on('stateChanged', (state) => states.push(state));
+  const disconnects = [];
+  client.on('disconnected', (reason) => disconnects.push(reason));
 
   await client.connect();
   assert.equal(client.state, LoxoneClientState.ready);
   assert.equal(client.auth.tokenHandler.token, 'jwt');
+  // closing the connection to send the login code on a new one is not a disconnect
+  assert.deepEqual(disconnects, []);
+  assert.ok(!states.includes(LoxoneClientState.disconnected));
   assert.equal(connect.mock.callCount(), 3);
   const commands = send.mock.calls.map((call) => call.arguments[0]);
   assert.doesNotMatch(commands[0], /\?otp=/);
