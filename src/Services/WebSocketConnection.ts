@@ -3,6 +3,7 @@ import EventEmitter from 'node:events';
 import { type AnsiLogger, GREY } from 'node-ansi-logger';
 import { WebSocket } from 'ws';
 
+import type { StateResolver } from '../LoxoneEvents/LoxoneEnrichableEvent.js';
 import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import { cloudDnsLookup } from '../Utils/CloudDnsLookup.js';
 import { maskEnc } from '../Utils/Masker.js';
@@ -22,7 +23,7 @@ const KEEPALIVE_COMMAND_TIMEOUT_MS = 5000;
  */
 class WebSocketConnection extends EventEmitter {
   private ws: WebSocket | undefined;
-  private readonly decoder = new MessageDecoder();
+  private readonly decoder: MessageDecoder;
   private readonly commands = new CommandChannel();
   // set by the Auth after exchanging the session key of this connection
   private commandEncryption: CommandEncryption | undefined;
@@ -32,8 +33,9 @@ class WebSocketConnection extends EventEmitter {
   private readonly messageLog: boolean;
   private readonly network: NetworkAdapter;
 
-  constructor(log: AnsiLogger, commandTimeout: number, messageLog: boolean, network: NetworkAdapter) {
+  constructor(log: AnsiLogger, commandTimeout: number, messageLog: boolean, network: NetworkAdapter, resolveState?: StateResolver) {
     super();
+    this.decoder = new MessageDecoder(resolveState);
     this.commandTimeout = commandTimeout;
     this.log = log;
     this.messageLog = messageLog;

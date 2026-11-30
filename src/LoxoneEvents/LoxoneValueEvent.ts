@@ -1,17 +1,17 @@
-import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
+import LoxoneEnrichableEvent, { type StateResolver } from './LoxoneEnrichableEvent.js';
 
 class LoxoneValueEvent extends LoxoneEnrichableEvent {
-  typeName = LoxoneValueEvent.name;
-  value: number;
+  readonly typeName = LoxoneValueEvent.name;
+  readonly value: number;
 
-  constructor(binaryData: Buffer, offset: number) {
-    super(binaryData, offset);
+  constructor(binaryData: Buffer, offset: number, resolveState?: StateResolver) {
+    super(binaryData, offset, resolveState);
 
-    this.value = binaryData.readDoubleLE(offset + this.uuid.data_length);
+    this.value = binaryData.readDoubleLE(offset + this.uuid.dataLength);
   }
 
-  override data_length(): number {
-    return 8 + this.uuid.data_length; // should always be 24
+  override dataLength(): number {
+    return 8 + this.uuid.dataLength; // should always be 24
   }
 
   override valueString(): string {

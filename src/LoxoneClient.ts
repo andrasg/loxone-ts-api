@@ -125,7 +125,7 @@ class LoxoneClient extends EventEmitter {
     this.username = username;
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
     this.createSession = (): Session => {
-      const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);
+      const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter, (uuid) => this.structure.states.get(uuid));
       return new Session(connection, new Auth(this.log, connection, username, password, options, tokenStore));
     };
     this.session = this.createSession();

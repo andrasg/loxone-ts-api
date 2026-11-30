@@ -1,11 +1,10 @@
-import UUID from '../WebSocketMessages/UUID.js';
 import { LoxoneEvent } from './LoxoneEvent.js';
 
 class LoxoneWeatherEvent extends LoxoneEvent {
-  typeName = LoxoneWeatherEvent.name;
-  lastUpdate: number;
-  entries: number;
-  entry: {
+  readonly typeName = LoxoneWeatherEvent.name;
+  readonly lastUpdate: number;
+  readonly entries: number;
+  readonly entry: {
     timestamp: number;
     weatherType: number;
     windDirection: number;
@@ -22,36 +21,35 @@ class LoxoneWeatherEvent extends LoxoneEvent {
   constructor(binaryData: Buffer, offset: number) {
     super(binaryData, offset);
 
-    let offset_add = offset;
-    this.uuid = new UUID(binaryData, offset_add);
-    offset_add += this.uuid.data_length;
-    this.lastUpdate = binaryData.readUInt32LE(offset_add);
-    offset_add += 4;
-    this.entries = binaryData.readInt32LE(offset_add);
-    offset_add += 4;
+    let position = offset;
+    position += this.uuid.dataLength;
+    this.lastUpdate = binaryData.readUInt32LE(position);
+    position += 4;
+    this.entries = binaryData.readInt32LE(position);
+    position += 4;
 
     this.entry = [];
 
     for (let i = 0; i < this.entries; i++) {
       this.entry.push({
-        timestamp: binaryData.readInt32LE(offset_add),
-        weatherType: binaryData.readInt32LE(offset_add + 4),
-        windDirection: binaryData.readInt32LE(offset_add + 8),
-        solarRadiation: binaryData.readInt32LE(offset_add + 12),
-        relativeHumidity: binaryData.readInt32LE(offset_add + 16),
-        temperature: binaryData.readDoubleLE(offset_add + 20),
-        perceivedTemperature: binaryData.readDoubleLE(offset_add + 28),
-        dewPoint: binaryData.readDoubleLE(offset_add + 36),
-        precipitation: binaryData.readDoubleLE(offset_add + 44),
-        windSpeed: binaryData.readDoubleLE(offset_add + 52),
-        barometricPressure: binaryData.readDoubleLE(offset_add + 60),
+        timestamp: binaryData.readInt32LE(position),
+        weatherType: binaryData.readInt32LE(position + 4),
+        windDirection: binaryData.readInt32LE(position + 8),
+        solarRadiation: binaryData.readInt32LE(position + 12),
+        relativeHumidity: binaryData.readInt32LE(position + 16),
+        temperature: binaryData.readDoubleLE(position + 20),
+        perceivedTemperature: binaryData.readDoubleLE(position + 28),
+        dewPoint: binaryData.readDoubleLE(position + 36),
+        precipitation: binaryData.readDoubleLE(position + 44),
+        windSpeed: binaryData.readDoubleLE(position + 52),
+        barometricPressure: binaryData.readDoubleLE(position + 60),
       });
-      offset_add += 68;
+      position += 68;
     }
   }
 
-  override data_length(): number {
-    return this.uuid.data_length + 4 + 4 + this.entries * 68;
+  override dataLength(): number {
+    return this.uuid.dataLength + 4 + 4 + this.entries * 68;
   }
 
   override valueString(): string {

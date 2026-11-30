@@ -1,10 +1,10 @@
 class UUID {
-  data_length: number;
+  readonly dataLength = 16;
   private data1: Buffer;
   private data2: Buffer;
   private data3: Buffer;
   private data4: Buffer;
-  stringValue: string;
+  readonly stringValue: string;
   static empty: UUID = new UUID(Buffer.alloc(16), 0);
 
   constructor(binaryData: Buffer, offset: number) {
@@ -13,11 +13,9 @@ class UUID {
     this.data3 = Buffer.from(binaryData.subarray(offset + 6, offset + 8));
     this.data4 = Buffer.from(binaryData.subarray(offset + 8, offset + 16));
 
-    UUID._swap_32(this.data1);
-    UUID._swap_16(this.data2);
-    UUID._swap_16(this.data3);
-
-    this.data_length = 16;
+    UUID.swap32(this.data1);
+    UUID.swap16(this.data2);
+    UUID.swap16(this.data3);
 
     this.stringValue = this.data1.toString('hex') + '-' + this.data2.toString('hex') + '-' + this.data3.toString('hex') + '-' + this.data4.toString('hex');
   }
@@ -26,13 +24,13 @@ class UUID {
     return this.stringValue;
   }
 
-  private static _swap_16(data: Buffer): void {
+  private static swap16(data: Buffer): void {
     const t = data[0];
     data[0] = data[1];
     data[1] = t;
   }
 
-  private static _swap_32(data: Buffer): void {
+  private static swap32(data: Buffer): void {
     let t = data[0];
     data[0] = data[3];
     data[3] = t;
@@ -54,11 +52,11 @@ class UUID {
     }
 
     const data1 = Buffer.from(parts[0], 'hex');
-    UUID._swap_32(data1);
+    UUID.swap32(data1);
     const data2 = Buffer.from(parts[1], 'hex');
-    UUID._swap_16(data2);
+    UUID.swap16(data2);
     const data3 = Buffer.from(parts[2], 'hex');
-    UUID._swap_16(data3);
+    UUID.swap16(data3);
     const data4 = Buffer.from(parts[3], 'hex');
 
     const buffer = Buffer.concat([data1, data2, data3, data4]);

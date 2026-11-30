@@ -1,26 +1,26 @@
 import UUID from '../WebSocketMessages/UUID.js';
-import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
+import LoxoneEnrichableEvent, { type StateResolver } from './LoxoneEnrichableEvent.js';
 
 class LoxoneTextEvent extends LoxoneEnrichableEvent {
-  typeName = LoxoneTextEvent.name;
-  uuidIcon: UUID;
-  textLength: number;
-  text: string;
+  readonly typeName = LoxoneTextEvent.name;
+  readonly uuidIcon: UUID;
+  readonly textLength: number;
+  readonly text: string;
 
-  constructor(binaryData: Buffer, offset: number) {
-    super(binaryData, offset);
+  constructor(binaryData: Buffer, offset: number, resolveState?: StateResolver) {
+    super(binaryData, offset, resolveState);
 
-    let offset_add = offset;
-    offset_add += this.uuid.data_length;
-    this.uuidIcon = new UUID(binaryData, offset_add);
-    offset_add += this.uuidIcon.data_length;
-    this.textLength = binaryData.readUInt32LE(offset_add);
-    offset_add += 4;
-    this.text = binaryData.toString('utf8', offset_add, offset_add + this.textLength);
+    let position = offset;
+    position += this.uuid.dataLength;
+    this.uuidIcon = new UUID(binaryData, position);
+    position += this.uuidIcon.dataLength;
+    this.textLength = binaryData.readUInt32LE(position);
+    position += 4;
+    this.text = binaryData.toString('utf8', position, position + this.textLength);
   }
 
-  override data_length(): number {
-    return (Math.floor((4 + this.textLength + this.uuid.data_length + this.uuidIcon.data_length - 1) / 4) + 1) * 4;
+  override dataLength(): number {
+    return (Math.floor((4 + this.textLength + this.uuid.dataLength + this.uuidIcon.dataLength - 1) / 4) + 1) * 4;
   }
 
   override valueString(): string {

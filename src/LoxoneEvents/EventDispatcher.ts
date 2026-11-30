@@ -2,7 +2,6 @@ import type { AnsiLogger } from 'node-ansi-logger';
 
 import type LoxoneStructure from '../Structure/LoxoneStructure.js';
 import { formatEvent } from './EventFormatter.js';
-import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
 import type { LoxoneEvent } from './LoxoneEvent.js';
 
 interface EventDispatcherOptions {
@@ -12,7 +11,7 @@ interface EventDispatcherOptions {
 }
 
 /**
- * Filters the events of event tables by the UUID watch list, enriches them with the parsed structure, keeps the latest
+ * Filters the events of event tables by the UUID watch list, keeps the latest
  * event of each state and passes them on
  */
 class EventDispatcher {
@@ -54,13 +53,9 @@ class EventDispatcher {
     const watched = this.watchlist.size > 0 ? events.filter((event) => this.watchlist.has(event.uuid.stringValue)) : events;
     const logEvents = this.options.messageLogEnabled && (this.options.logAllEvents || this.watchlist.size > 0);
     for (const event of watched) {
-      if (this.structure.isLoaded) {
+      if (this.options.maintainLatestEvents) {
         const state = this.structure.states.get(event.uuid.stringValue);
-        if (state && event instanceof LoxoneEnrichableEvent) {
-          event.state = state;
-          event.isEnriched = true;
-        }
-        if (state && this.options.maintainLatestEvents) state.latestEvent = event;
+        if (state) state.latestEvent = event;
       }
       if (logEvents) this.log.debug(`Loxone event: ${formatEvent(event)}`);
       emit(event);
