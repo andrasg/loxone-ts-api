@@ -156,7 +156,7 @@ const authErrorCases = [
     value: { otp: { mail: 'alreadySent', to: 'a***@example.com', length: 6, expiresIn: 420 } },
     kind: 'mfaRequired',
     retryable: false,
-    message: /already sent to a\*\*\*@example\.com.*existing token/,
+    message: /already sent to a\*\*\*@example\.com \(code 460\)$/,
   },
   {
     code: 461,
@@ -289,7 +289,7 @@ void test('documented MFA and password change responses are parsed from the wire
     code: 460,
     reason: undefined,
     otp: { mail: 'sent', to: 'a***@example.com', length: 6, expiresIn: 600, resendIn: 30 },
-    message: /^Acquiring token failed: Multi-Factor Authentication required, a login code was sent to a\*\*\*@example\.com, .* \(code 460\)$/,
+    message: /^Acquiring token failed: Multi-Factor Authentication required, a login code was sent to a\*\*\*@example\.com \(code 460\)$/,
   });
   await assert.rejects(client.auth.tokenHandler.acquireToken(), {
     kind: 'passwordChangeRequired',
@@ -376,6 +376,8 @@ void test('connect reports a mocked MFA response and does not reconnect', async 
   assert.equal(failures.length, 1);
   assert.equal(failures[0].kind, 'mfaRequired');
   assert.deepEqual(failures[0].otp, { mail: 'sent', to: 'a***@example.com' });
+  assert.match(failures[0].message, /\(code 460\): no mfaCodeProvider is configured/);
+  assert.equal(failures[0].cause.code, 460);
   assert.equal(send.mock.callCount(), 1);
   assert.match(send.mock.calls[0].arguments[0], /^jdev\/sys\/getjwt\//);
 

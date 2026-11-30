@@ -90,7 +90,7 @@ When the Miniserver rejects authentication, `connect()` sets the state to `error
 | `passwordLoginRefused`   | password-only login refused, a token is needed (467)                                      |
 | `failed`                 | any other failure, e.g. the Miniserver is starting                                        |
 
-Password changes are not supported by the client. Login codes are supported with the `mfaCodeProvider` option, see [Multi-Factor Authentication](#multi-factor-authentication). Without it, a user requiring a login code can still authenticate with an existing token (supplied to `connect()` or persisted), as token logins never need a code.
+Password changes are not supported by the client. Login codes are supported with the `mfaCodeProvider` option, see [Multi-Factor Authentication](#multi-factor-authentication). Without it, a user requiring a login code can still authenticate with an existing token (supplied to `connect()` or persisted), as token logins never need a code. Otherwise the `mfaRequired` error notes that no `mfaCodeProvider` is configured.
 
 Only `failed` errors are retried by auto-reconnect. For all other kinds auto-reconnect is paused until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
 

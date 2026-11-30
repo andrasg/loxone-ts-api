@@ -220,14 +220,17 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Requests the Multi-Factor Authentication login code from the mfaCodeProvider option, if the Miniserver waits for
-   * one. Rethrows the error otherwise.
+   * one. Rethrows the error otherwise, explaining how to supply codes if no mfaCodeProvider is configured.
    * @param {unknown} error The error of the failed authentication
    * @param {Date | undefined} previousExpiresAt Expiry of the previously requested code
    * @returns {Promise<{ otpCode: string; codeExpiresAt: Date }>} The login code and its expiry
    */
   private async requestLoginCode(error: unknown, previousExpiresAt: Date | undefined): Promise<{ otpCode: string; codeExpiresAt: Date }> {
     const provider = this.options.mfaCodeProvider;
-    if (!provider || !(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
+    if (!(error instanceof LoxoneAuthError)) throw error;
+    const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
+    if (!provider) throw error.kind === 'mfaRequired' ? new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error }) : error;
+    if (!error.awaitsLoginCode) throw error;
 
     // the Miniserver closes the websocket after the response, the code is sent on a new connection
     this.autoReconnect.suspend();

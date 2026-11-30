@@ -21,8 +21,6 @@ function textOf(value: unknown, fallback: string): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 }
 
-const MFA_HINT = 'supply login codes with the mfaCodeProvider option, or authenticate with an existing token';
-
 // responses after which the Miniserver accepts a login code on a new connection
 const CODE_REQUESTING_RESPONSES = new Set([460, 463, 464, 465]);
 
@@ -92,24 +90,24 @@ class LoxoneAuthError extends Error {
       case 460:
         return {
           kind: 'mfaRequired',
-          detail: `Multi-Factor Authentication required, a login code was ${otp.mail === 'alreadySent' ? 'already ' : ''}sent to ${textOf(otp.to, "the user's email address")}, ${MFA_HINT}`,
+          detail: `Multi-Factor Authentication required, a login code was ${otp.mail === 'alreadySent' ? 'already ' : ''}sent to ${textOf(otp.to, "the user's email address")}`,
         };
       case 461:
         return {
           kind: 'mfaRequired',
-          detail: `Multi-Factor Authentication required, but the login code email could not be sent (${textOf(otp.reason, 'unknown reason')}), ${MFA_HINT}`,
+          detail: `Multi-Factor Authentication required, but the login code email could not be sent (${textOf(otp.reason, 'unknown reason')})`,
         };
       case 462:
         return {
           kind: 'mfaRequired',
-          detail: `Multi-Factor Authentication required, but the user has no usable email address, ${MFA_HINT}`,
+          detail: `Multi-Factor Authentication required, but the user has no usable email address`,
         };
       case 463:
       case 464:
       case 465:
         return {
           kind: 'mfaRequired',
-          detail: `Multi-Factor Authentication login code was not accepted, ${MFA_HINT}`,
+          detail: `Multi-Factor Authentication login code was not accepted`,
         };
       case 466:
         return {
