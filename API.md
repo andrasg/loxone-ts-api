@@ -33,6 +33,7 @@ Key entrypoint to the module.
 | clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory                                                           |
 | clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](README.md#multi-factor-authentication)                                     |
 | clientOptions.preferLocalConnection   | optional parameter to switch to the Miniserver's local address after connecting remotely, see [Switching to the local address](#switching-to-the-local-address), defaults to `false` |
+| clientOptions.commandTimeout          | optional time in milliseconds to wait for the response to a command before rejecting with `LoxoneTimeoutError`, defaults to `15000`                                                  |
 
 Instantiating a `LoxoneClient` instance does not trigger any network communication.
 
@@ -170,13 +171,13 @@ Sends a text command to the Miniserver and waits for the response till timeout (
 ### Parameters
 
 ```ts
-async sendTextCommand(command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage>
+async sendTextCommand(command: string, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
 ```
 
-| parameter       | description                                                                          |
-| --------------- | ------------------------------------------------------------------------------------ |
-| command         | The Loxone command to execute                                                        |
-| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+| parameter       | description                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| command         | The Loxone command to execute                                                                      |
+| timeoutOverride | optional time in milliseconds to wait for the response, defaults to `clientOptions.commandTimeout` |
 
 ### Returns
 
@@ -189,13 +190,13 @@ Retrieves a file from the Miniserver and waits for the response till timeout (de
 ### Parameters
 
 ```ts
-async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage>
+async sendFileCommand(filename: string, timeoutOverride = clientOptions.commandTimeout): Promise<FileMessage>
 ```
 
-| parameter       | description                                                                          |
-| --------------- | ------------------------------------------------------------------------------------ |
-| filename        | Filename of the file to be retrieved                                                 |
-| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+| parameter       | description                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| filename        | Filename of the file to be retrieved                                                               |
+| timeoutOverride | optional time in milliseconds to wait for the response, defaults to `clientOptions.commandTimeout` |
 
 ### Returns
 
@@ -210,14 +211,14 @@ See the Loxone [structure file](https://www.loxone.com/wp-content/uploads/datash
 ### Parameters
 
 ```ts
-async control(uuid: UUID | string, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage>
+async control(uuid: UUID | string, command: string, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
 ```
 
-| parameter       | description                                                                          |
-| --------------- | ------------------------------------------------------------------------------------ |
-| uuid            | UUID of the Loxone control to operate                                                |
-| command         | The command to send                                                                  |
-| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+| parameter       | description                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| uuid            | UUID of the Loxone control to operate                                                              |
+| command         | The command to send                                                                                |
+| timeoutOverride | optional time in milliseconds to wait for the response, defaults to `clientOptions.commandTimeout` |
 
 ### Returns
 

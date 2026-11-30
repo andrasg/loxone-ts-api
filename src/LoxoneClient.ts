@@ -44,7 +44,6 @@ class LoxoneClient extends EventEmitter {
   private readonly address: string;
   private readonly username: string;
   private baseUrl: URL | undefined;
-  private readonly COMMAND_TIMEOUT = 15000;
   private readonly log: AnsiLogger;
   // reported by the Miniserver when connecting
   private miniserver: MiniserverInfo | undefined;
@@ -135,7 +134,7 @@ class LoxoneClient extends EventEmitter {
     this.username = username;
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
     this.createSession = (): Session => {
-      const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter, (uuid) => this.structure.states.get(uuid));
+      const connection = new WebSocketConnection(this.log, options.commandTimeout, options.messageLogEnabled, options.networkAdapter, (uuid) => this.structure.states.get(uuid));
       return new Session(connection, new Auth(this.log, connection, username, password, options, tokenStore));
     };
     this.session = this.createSession();
@@ -336,10 +335,10 @@ class LoxoneClient extends EventEmitter {
   /**
    * Sends a text command to the Loxone Miniserver. If a Miniserver Gen.1 is used, command encryption will be used.
    * @param {string} command The command to send
-   * @param {number} timeoutOverride (optional) timeoutoverride for this command
+   * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    */
-  async sendTextCommand(command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
+  async sendTextCommand(command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
     return this.operation(`${command} - Could not send text command`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       const encrypted = !this.isGen2;
@@ -350,10 +349,10 @@ class LoxoneClient extends EventEmitter {
   /**
    * Gets a file from the Loxone Miniserver.
    * @param {string} filename Name of the file to retrieve
-   * @param {number} timeoutOverride (optional) timeoutoverride for this command
+   * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<FileMessage>} The file contents as a FileMessage
    */
-  async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
+  async sendFileCommand(filename: string, timeoutOverride = this.options.commandTimeout): Promise<FileMessage> {
     return this.operation(`${filename} - Could not send file command`, async () => {
       this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
       return await this.webSocketConnection.sendUnencryptedFileCommand(filename, timeoutOverride);
@@ -364,12 +363,12 @@ class LoxoneClient extends EventEmitter {
    * Executes a command on the control identified by the UUID.
    * @param {string | UUID} uuid The UUID of the control
    * @param {string} command The command to execute
-   * @param {number} timeoutOverride (optional) timeoutoverride for this command
+   * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    * @throws {LoxoneControlError} If the response code is not 200 or its value is the string "0".
    * @throws {Error} If the client is not ready or the transport fails; preserves the original cause.
    */
-  async control(uuid: string | UUID, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
+  async control(uuid: string | UUID, command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
     return this.operation(`${controlUuid}/${command} - Could not execute control command`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
@@ -399,38 +398,35 @@ class LoxoneClient extends EventEmitter {
    * @throws {Error} If connecting, loading or parsing the structure fails, or the client is busy connecting.
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
-    let openedConnection = false;
-    const autoReconnectEnabled = this.autoReconnect.autoReconnectEnabled;
-
-    try {
+    return this.operation('Could not find', async () => {
       if (!this.structure.isLoaded) {
-        if (!this.structureFile && this.state !== LoxoneClientState.ready) {
-          if (this.autoReconnect.autoReconnectingInProgress || (this.state !== LoxoneClientState.disconnected && this.state !== LoxoneClientState.error)) {
-            throw new LoxoneStateError(`Cannot find while client is ${this.state}`, this.state);
-          }
-          // A one-shot lookup must not retry indefinitely on connection failure.
-          this.autoReconnect.disableAutoReconnect();
-          openedConnection = true;
-          await this.connect();
-          this.ensureReadyState('Not connected and authenticated, cannot find');
+        if (this.structureFile || this.state === LoxoneClientState.ready) {
+          await this.parseStructureFile();
+        } else {
+          await this.parseStructureOnce();
         }
-        await this.parseStructureFile();
       }
-
       return this.structure.find(searchString);
-    } catch (error: unknown) {
-      this.log.error(`Could not find: ${describeError(error)}`, error);
-      if (error instanceof LoxoneError) throw error;
-      throw new Error(`Could not find: ${describeError(error)}`, { cause: error });
-    } finally {
-      if (openedConnection) {
-        try {
-          await this.disconnect();
-        } finally {
-          this.autoReconnect.autoReconnectEnabled = autoReconnectEnabled;
-        }
-      }
+    });
+  }
+
+  /**
+   * Connects, parses the structure file and disconnects. A one-shot connection must not be retried indefinitely on
+   * failure, auto-reconnect is disabled meanwhile.
+   */
+  private async parseStructureOnce(): Promise<void> {
+    if (this.autoReconnect.autoReconnectingInProgress || !this.stateMachine.is(LoxoneClientState.disconnected, LoxoneClientState.error)) {
+      throw new LoxoneStateError(`Cannot find while client is ${this.state}`, this.state);
     }
+    await this.autoReconnect.withoutAutoReconnect(async () => {
+      try {
+        await this.connect();
+        this.ensureReadyState('Not connected and authenticated, cannot find');
+        await this.parseStructureFile();
+      } finally {
+        await this.disconnect();
+      }
+    });
   }
 
   /**

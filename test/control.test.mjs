@@ -122,6 +122,21 @@ void test('transport rejection retains the original cause and command context', 
   assert.equal(send.mock.callCount(), 1);
 });
 
+void test('the commandTimeout option is the default time to wait for a response', async (t) => {
+  const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand', async () => Promise.resolve(responseFor('200')));
+  const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE, autoReconnectEnabled: false, commandTimeout: 2500 });
+  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+
+  await client.control(uuid, 'on');
+  await client.sendTextCommand('jdev/cfg/version');
+  assert.deepEqual(
+    send.mock.calls.map((call) => call.arguments[2]),
+    [2500, 2500],
+  );
+  assert.equal(Reflect.get(Reflect.get(client, 'webSocketConnection'), 'commandTimeout'), 2500);
+  assert.equal(createClient().options.commandTimeout, 15000);
+});
+
 void test('not-ready client still rejects without sending a command', async (t) => {
   const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand');
 

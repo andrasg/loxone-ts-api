@@ -20,6 +20,9 @@ void test('an injected logger is used, its log level is only changed by the logL
 
 void test('options are validated and defaulted', () => {
   assert.throws(() => new LoxoneClient('127.0.0.1', 'user', 'pass', { tokenType: 'admin' }), /Invalid tokenType 'admin'/);
+  for (const commandTimeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => new LoxoneClient('127.0.0.1', 'user', 'pass', { commandTimeout }), /Invalid commandTimeout/);
+  }
   const { options } = new LoxoneClient('127.0.0.1', 'user', 'pass', { keepAliveEnabled: false });
   assert.equal(options.keepAliveEnabled, false);
   assert.equal(options.autoReconnectEnabled, true);

@@ -51,6 +51,8 @@ interface LoxoneClientOptions {
    * to false, which only uses the supplied address
    */
   preferLocalConnection?: boolean;
+  /** Time in milliseconds to wait for the response to a command, defaults to 15000 */
+  commandTimeout?: number;
   /**
    * Network adapter all DNS lookups, http(s) requests and websocket connections go through, defaults to a
    * NodeNetworkAdapter using Node.js DNS, fetch and the ws package. Replaced in tests to simulate the network
@@ -74,6 +76,10 @@ function resolveOptions(options: LoxoneClientOptions = {}): ResolvedLoxoneClient
   if (tokenType !== 'web' && tokenType !== 'app') {
     throw new Error(`Invalid tokenType '${String(tokenType)}', expected 'web' or 'app'`);
   }
+  const commandTimeout = options.commandTimeout ?? 15000;
+  if (!Number.isFinite(commandTimeout) || commandTimeout <= 0) {
+    throw new Error(`Invalid commandTimeout '${String(commandTimeout)}', expected a positive number of milliseconds`);
+  }
   return {
     logLevel: options.logLevel ?? options.logger?.logLevel ?? LogLevel.INFO,
     autoReconnectEnabled: options.autoReconnectEnabled ?? true,
@@ -87,6 +93,7 @@ function resolveOptions(options: LoxoneClientOptions = {}): ResolvedLoxoneClient
     tokenPersistencePath: options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api'),
     mfaCodeProvider: options.mfaCodeProvider,
     preferLocalConnection: options.preferLocalConnection ?? false,
+    commandTimeout,
     networkAdapter: options.networkAdapter ?? new NodeNetworkAdapter(),
   };
 }
