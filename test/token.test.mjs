@@ -643,7 +643,7 @@ void test('a response is matched to its command when the Miniserver drops the qu
   Reflect.set(connection, 'ws', { readyState: 1, send: () => null });
   const pendingResponse = connection.sendUnencryptedTextCommand(command);
 
-  Reflect.set(connection, 'nextExpectedMessageType', 0);
+  Reflect.set(Reflect.get(connection, 'decoder'), 'nextExpectedMessageType', 0);
   const control = 'jdev/sys/getjwt/hash/user/2/uuid/info';
   connection.handleMessage(Buffer.from(JSON.stringify({ LL: { control, value: { token: 'jwt' }, code: '200' } })), false);
   assert.equal((await pendingResponse).value.token, 'jwt');
