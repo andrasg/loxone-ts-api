@@ -1,6 +1,6 @@
 {
   "name": "loxone-ts-api",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "TypeScript client for the Loxone API",
   "keywords": [
     "api",
@@ -17,6 +17,8 @@
   "main": "dist/LoxoneClient.js",
   "types": "dist/LoxoneClient.d.ts",
   "files": [
+    "API.md",
+    "EVENTS.md",
     "dist",
     "src",
     "!**/workbench.*"

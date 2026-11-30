@@ -4,7 +4,9 @@ import type { AnsiLogger } from 'node-ansi-logger';
 
 import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
+import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
 import CommandEncryption from './CommandEncryption.js';
+import type { NetworkAdapter } from './NetworkAdapter.js';
 import TokenHandler from './TokenHandler.js';
 import type TokenStore from './TokenStore.js';
 
@@ -21,15 +23,18 @@ class Auth {
   userSalt: string | undefined;
   commandEncryption: CommandEncryption;
   log: AnsiLogger;
+  private network: NetworkAdapter;
 
   constructor(log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.connection = connection;
     this.username = username;
     this.password = password;
+    this.network = options.networkAdapter;
 
     this.tokenHandler = new TokenHandler(this, log, this.connection, this.username, this.password, options, tokenStore);
     this.commandEncryption = new CommandEncryption(this);
+    connection.commandEncryption = this.commandEncryption;
   }
 
   async authenticate(baseUrl: URL, existingToken?: string, otpCode?: string): Promise<void> {
@@ -42,9 +47,9 @@ class Auth {
     // 2. verify public key
     // TODO
 
-    // 3. generate AES key - done in CommandEncryption constructor
-
-    // 4. generate IV - done in CommandEncryption constructor
+    // 3. + 4. generate a new AES key, IV and salt for every connection, so its commands cannot be replayed on another
+    this.commandEncryption = new CommandEncryption(this);
+    this.connection.commandEncryption = this.commandEncryption;
 
     // 5. encrypt key+iv with public key
     const payload = `${this.commandEncryption.key.toString('hex')}:${this.commandEncryption.iv.toString('hex')}`;
@@ -58,7 +63,7 @@ class Auth {
       throw new Error(`Failed to exchange session key: ${response.code}`);
     }
 
-    // 7. generate random salt - done in constructor
+    // 7. random salt - generated with the AES key
 
     // 8. auth with existing token, persisted token or acquire token, the login code is only used for acquiring
     if (otpCode) {
@@ -76,7 +81,7 @@ class Auth {
     if (!this.baseUrl) {
       throw new Error('Base URL is not set, cannot get public key');
     }
-    const response = await fetch(new URL('jdev/sys/getcertificate', this.baseUrl));
+    const response = await cloudDnsFetch(new URL('jdev/sys/getcertificate', this.baseUrl), this.network, this.log);
     this.parsePublicKey(await response.text());
   }
 

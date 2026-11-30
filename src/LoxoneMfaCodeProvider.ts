@@ -1,5 +1,8 @@
+import { on } from 'node:events';
 import { readFile, rm } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { styleText } from 'node:util';
 
 import type { LoxoneAuthError } from './LoxoneAuthError.js';
 
@@ -37,6 +40,13 @@ type LoxoneMfaCodeProvider = (request: LoxoneMfaCodeRequest) => Promise<string>;
 interface FileMfaCodeProviderOptions {
   /** How often the file is checked, defaults to 1000 ms */
   pollIntervalMs?: number;
+}
+
+interface ConsoleMfaCodeProviderOptions {
+  /** Stream to read the login code from, defaults to process.stdin */
+  input?: NodeJS.ReadableStream;
+  /** Stream to write the prompt to, defaults to process.stdout */
+  output?: NodeJS.WritableStream;
 }
 
 function isValidCode(code: string, length: number | undefined): boolean {
@@ -78,5 +88,38 @@ function fileMfaCodeProvider(filePath: string, options: FileMfaCodeProviderOptio
   };
 }
 
-export { fileMfaCodeProvider, isValidCode };
-export type { FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest };
+/**
+ * Creates a provider that prompts for the login code on the command line, e.g. for interactive scripts. Prompts again
+ * until a valid code is entered, and stops waiting when the code expires, the client is disconnected or the input ends.
+ * @param {ConsoleMfaCodeProviderOptions} options (optional) provider options
+ * @returns {LoxoneMfaCodeProvider} the provider to set as `mfaCodeProvider` client option
+ */
+function consoleMfaCodeProvider(options: ConsoleMfaCodeProviderOptions = {}): LoxoneMfaCodeProvider {
+  return async (request) => {
+    const output = options.output ?? process.stdout;
+    const rl = createInterface({ input: options.input ?? process.stdin, output });
+    // buffers lines read before they are awaited, e.g. piped input
+    const lines = on(rl, 'line', { signal: request.signal, close: ['close'] });
+    const digits = request.length === undefined ? '' : `${request.length}-digit `;
+    const attempts = request.attemptsLeft === undefined ? '' : `, ${request.attemptsLeft} attempts left`;
+    const prompt = `>> Enter the ${digits}login code sent to ${request.to ?? "the user's email address"} (valid until ${request.expiresAt.toLocaleTimeString()}${attempts}): `;
+    // colors are only used when the output is a terminal
+    rl.setPrompt(styleText(['bold', 'yellow'], prompt, { stream: output }));
+    try {
+      output.write('\n');
+      rl.prompt();
+      for await (const [line] of lines) {
+        const code = String(line).trim();
+        if (isValidCode(code, request.length)) return code;
+        output.write(styleText('red', `>> Invalid login code, expected ${request.length ?? 'only'} digits\n`, { stream: output }));
+        rl.prompt();
+      }
+      throw new Error('Input closed before a login code was entered');
+    } finally {
+      rl.close();
+    }
+  };
+}
+
+export { consoleMfaCodeProvider, fileMfaCodeProvider, isValidCode };
+export type { ConsoleMfaCodeProviderOptions, FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest };

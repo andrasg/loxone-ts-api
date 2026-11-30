@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events';
-import { exit } from 'node:process';
 
 import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from 'node-ansi-logger';
 
@@ -22,10 +21,15 @@ import WebSocketConnection from './Services/WebSocketConnection.js';
 import Control from './Structure/Control.js';
 import Room from './Structure/Room.js';
 import State from './Structure/State.js';
+import { cloudDnsFetch } from './Utils/CloudDnsLookup.js';
 import { describeError } from './Utils/ErrorFormatter.js';
+import { buildLocalUrl, isLocalUrl } from './Utils/LocalAddress.js';
 import type FileMessage from './WebSocketMessages/FileMessage.js';
 import type TextMessage from './WebSocketMessages/TextMessage.js';
 import UUID from './WebSocketMessages/UUID.js';
+
+// time the local connection has to open in, before staying on the remote one
+const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
 type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
 
@@ -47,8 +51,18 @@ export class LoxoneControlError extends Error {
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
 const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;
 
+// a login code entered for Multi-Factor Authentication, with the details of the code that was sent
+interface LoginCode {
+  otpCode: string;
+  to?: string;
+  length?: number;
+  codeExpiresAt: Date;
+}
+
 // thrown when disconnect() stops waiting for a login code
 class LoginCodeRequestAborted extends Error {}
+// thrown when the Miniserver firmware is older than the client supports
+class UnsupportedFirmwareError extends Error {}
 
 // settles with the promise, or rejects as soon as the signal is aborted
 async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -65,8 +79,10 @@ function numberOf(value: unknown): number | undefined {
 }
 
 class LoxoneClient extends EventEmitter {
-  private readonly webSocketConnection: WebSocketConnection;
-  readonly auth: Auth;
+  private webSocketConnection: WebSocketConnection;
+  auth: Auth;
+  // creates the Auth of a connection, e.g. for the local connection replacing the remote one
+  private readonly createAuth: (connection: WebSocketConnection) => Auth;
   private readonly address: string;
   private readonly username: string;
   private baseUrl: URL | undefined;
@@ -74,7 +90,10 @@ class LoxoneClient extends EventEmitter {
   private readonly log: AnsiLogger;
   private readonly uuidWatchlist = new Set<string>();
   private isGen2 = false;
-  private wired = false;
+  // "local" and "snr" reported by jdev/cfg/apiKey
+  private isLocal: boolean | undefined;
+  private serialNr: string | undefined;
+  private wiredConnection: WebSocketConnection | undefined;
   private _state: LoxoneClientState = LoxoneClientState.disconnected;
   private isStructureFileParsed = false;
   private autoReconnect: AutoReconnect;
@@ -125,9 +144,10 @@ class LoxoneClient extends EventEmitter {
     });
     this.address = address;
     this.username = username;
-    this.webSocketConnection = new WebSocketConnection(this, this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled);
+    this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
-    this.auth = new Auth(this.log, this.webSocketConnection, username, password, options, tokenStore);
+    this.createAuth = (connection): Auth => new Auth(this.log, connection, username, password, options, tokenStore);
+    this.auth = this.createAuth(this.webSocketConnection);
     this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
     this.options = options;
 
@@ -156,28 +176,30 @@ class LoxoneClient extends EventEmitter {
       this.wireUpEvents();
 
       // 2. resolve the configured address into a base URL
-      this.baseUrl = await resolveBaseUrl(this.address);
-      this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
+      this.baseUrl = await resolveBaseUrl(this.address, this.options.networkAdapter);
+      if (this.address !== this.baseUrl.origin) this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
 
       // 3. check version and https
       await this.checkVersion();
 
       // 4. create websocket connection and connect
       // 5. perform auth, repeated on a new connection with a login code if Multi-Factor Authentication requires it
-      let otpCode: string | undefined;
-      let codeExpiresAt: Date | undefined;
+      let loginCode: LoginCode | undefined;
       for (;;) {
         await this.webSocketConnection.connect(this.baseUrl);
-        this.log.info('Connected');
-        this.setState(LoxoneClientState.connected);
-
-        this.setState(LoxoneClientState.authenticating);
+        // the connection sending the login code keeps the waitingForMfaCode state
+        if (loginCode === undefined) {
+          this.log.info('Connected');
+          this.setState(LoxoneClientState.connected);
+          this.setState(LoxoneClientState.authenticating);
+        } else {
+          this.log.info('Connected to send the login code');
+        }
         try {
-          await this.auth.authenticate(this.baseUrl, existingToken, otpCode);
+          await this.auth.authenticate(this.baseUrl, existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
-          ({ otpCode, codeExpiresAt } = await this.requestLoginCode(error, codeExpiresAt));
-          this.setState(LoxoneClientState.connecting);
+          loginCode = await this.requestLoginCode(error, loginCode);
         }
       }
       this.setState(LoxoneClientState.authenticated);
@@ -189,12 +211,20 @@ class LoxoneClient extends EventEmitter {
         this.webSocketConnection?.enableKeepAlive();
       }
 
-      // 7. we're ready
+      // 7. switch to the local address when connected remotely
+      if (this.options.preferLocalConnection) {
+        this.log.info('Discovering if local connection is available');
+        await this.trySwitchToLocal();
+        // disconnected meanwhile, reconnecting is up to the disconnect handling
+        if ((this._state as LoxoneClientState) !== LoxoneClientState.authenticated) return;
+      }
+
+      // 8. we're ready
       this.setState(LoxoneClientState.ready);
       this.log.info('LoxoneClient is ready to receive commands');
       this.emit('ready');
 
-      // 7. re-enable updates if this is a reconnect and they were enabled before
+      // 9. re-enable updates if this is a reconnect and they were enabled before
       if (this.enableUpdatesRequested) {
         this.log.info('Re-enabling binary updates after reconnect');
         await this.enableUpdates();
@@ -206,6 +236,11 @@ class LoxoneClient extends EventEmitter {
       }
       this.log.error(`Could not connect: ${describeError(error)}`, error);
       this.setState(LoxoneClientState.error);
+      if (error instanceof UnsupportedFirmwareError) {
+        this.log.error('Not reconnecting automatically, as the firmware needs to be updated');
+        this.autoReconnect.suspend();
+        return;
+      }
       if (error instanceof LoxoneAuthError) {
         this.emit('authentication_failed', error);
         if (!error.retryable) {
@@ -220,29 +255,35 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Requests the Multi-Factor Authentication login code from the mfaCodeProvider option, if the Miniserver waits for
-   * one. Rethrows the error otherwise.
+   * one. Rethrows the error otherwise, explaining how to supply codes if no mfaCodeProvider is configured.
    * @param {unknown} error The error of the failed authentication
-   * @param {Date | undefined} previousExpiresAt Expiry of the previously requested code
-   * @returns {Promise<{ otpCode: string; codeExpiresAt: Date }>} The login code and its expiry
+   * @param {LoginCode | undefined} previous The previously entered login code
+   * @returns {Promise<LoginCode>} The login code with the details of its request
    */
-  private async requestLoginCode(error: unknown, previousExpiresAt: Date | undefined): Promise<{ otpCode: string; codeExpiresAt: Date }> {
+  private async requestLoginCode(error: unknown, previous: LoginCode | undefined): Promise<LoginCode> {
     const provider = this.options.mfaCodeProvider;
-    if (!provider || !(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
+    if (!(error instanceof LoxoneAuthError)) throw error;
+    const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
+    if (!provider) throw error.kind === 'mfaRequired' ? new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error }) : error;
+
+    // pass the error through if it is not about requesting a login code
+    if (!error.awaitsLoginCode) throw error;
 
     // the Miniserver closes the websocket after the response, the code is sent on a new connection
     this.autoReconnect.suspend();
-    this.webSocketConnection.cleanupAfterDisconnectOrError('Multi-Factor Authentication login code required');
+    this.webSocketConnection.close('Multi-Factor Authentication login code required');
     this.setState(LoxoneClientState.waitingForMfaCode);
 
     const otp = error.otp ?? {};
-    const to = typeof otp.to === 'string' ? otp.to : undefined;
-    const length = numberOf(otp.length);
+    // a wrong code (463) only tells the attempts left, the code was sent to the same address with the same length
+    const to = typeof otp.to === 'string' ? otp.to : previous?.to;
+    const length = numberOf(otp.length) ?? previous?.length;
     const attemptsLeft = numberOf(otp.attemptsLeft);
     const expiresIn = numberOf(otp.expiresIn);
     // a wrong code (463) keeps the expiry of the code, the other responses refer to a newly sent code
     let codeExpiresAt = new Date(Date.now() + DEFAULT_LOGIN_CODE_VALIDITY_MS);
     if (expiresIn !== undefined) codeExpiresAt = new Date(Date.now() + expiresIn * 1000);
-    else if (error.code === 463 && previousExpiresAt) codeExpiresAt = previousExpiresAt;
+    else if (error.code === 463 && previous) codeExpiresAt = previous.codeExpiresAt;
 
     const recipient = to ?? "the user's email address";
     const reasons: Record<number, string> = {
@@ -284,7 +325,7 @@ class LoxoneClient extends EventEmitter {
         );
       }
       this.autoReconnect.resume();
-      return { otpCode, codeExpiresAt };
+      return { otpCode, to, length, codeExpiresAt };
     } catch (providerError: unknown) {
       if (disconnect.signal.aborted) throw new LoginCodeRequestAborted();
       if (providerError instanceof LoxoneAuthError) throw providerError;
@@ -411,7 +452,7 @@ class LoxoneClient extends EventEmitter {
    */
   async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
     try {
-      this.ensureReadyState('Not connected and authenticated, cannot send command');
+      this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
       return await this.webSocketConnection?.sendUnencryptedFileCommand(filename, timeoutOverride);
     } catch (error: unknown) {
       this.log.error(`${filename} - Could not send file command: ${describeError(error)}`, error);
@@ -621,8 +662,85 @@ class LoxoneClient extends EventEmitter {
     this.log.logLevel = level;
   }
 
+  /**
+   * Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (local in
+   * jdev/cfg/apiKey), as "local": false is also reported for private addresses reached from another subnet. Otherwise
+   * it is remote when the base URL does not point to a private IP address.
+   * @returns {Promise<boolean>} true if the connection is remote
+   */
+  private async isRemoteConnection(): Promise<boolean> {
+    if (this.isLocal === true) return false;
+    return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl, this.options.networkAdapter));
+  }
+
+  /**
+   * Replaces a remote connection with one to the local address in the structure file's msInfo.localUrl,
+   * authenticated with the current token. Stays on the remote connection if the local one cannot be established.
+   */
+  private async trySwitchToLocal(): Promise<void> {
+    const remoteUrl = this.baseUrl;
+    const token = this.auth.tokenHandler.token;
+    if (!remoteUrl || !token) return;
+
+    if (!(await this.isRemoteConnection())) {
+      this.log.info(`Connection is already local, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    // Build the local URL candidate from the structure file's msInfo.localUrl
+    let localUrl: URL | undefined;
+    try {
+      await this.getStructureFile();
+      const msInfo = this.structureFile.msInfo;
+      if (typeof msInfo?.localUrl === 'string' && msInfo.localUrl) {
+        localUrl = buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.serialNr);
+      }
+    } catch (error: unknown) {
+      this.log.warn(`Could not get the local address, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    if (!localUrl || localUrl.origin === remoteUrl.origin) {
+      this.log.info(`No local address available, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    this.log.info(`Discovered local address ${localUrl.origin}`);
+
+    this.log.info('  Trying to connect locally...');
+
+    // Try connecting to the local address
+    const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled, this.options.networkAdapter);
+    const auth = this.createAuth(connection);
+    try {
+      await connection.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
+      await auth.authenticate(localUrl, token);
+    } catch (error: unknown) {
+      auth.tokenHandler.clearScheduledRefresh();
+      connection.close('Local connection failed');
+      this.log.warn(`Local connection to ${localUrl.origin} not successful, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    // disconnected meanwhile, e.g. by disconnect() or the remote connection dropping
+    if (this._state !== LoxoneClientState.authenticated) {
+      auth.tokenHandler.clearScheduledRefresh();
+      connection.close('Disconnected while connecting locally');
+      return;
+    }
+
+    // Replace websocket connection with the local connection
+    this.auth.tokenHandler.clearScheduledRefresh();
+    this.webSocketConnection.removeAllListeners();
+    this.webSocketConnection.close('Switched to local connection');
+    this.webSocketConnection = connection;
+    this.auth = auth;
+    this.baseUrl = localUrl;
+    this.wireUpEvents();
+    if (this.options.keepAliveEnabled) connection.enableKeepAlive();
+    this.log.info(`Switched to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
+  }
+
   private wireUpEvents(): void {
-    if (this.wired) return;
+    if (this.wiredConnection === this.webSocketConnection) return;
 
     this.webSocketConnection.on('disconnected', (reason: string) => {
       this.log.warn(`Disconnected: ${reason}`);
@@ -659,8 +777,14 @@ class LoxoneClient extends EventEmitter {
     this.webSocketConnection.on('event_table_text', (eventTable: LoxoneTextEvent[]) => {
       this.filterAndLogAndEmitEvents(eventTable);
     });
+    this.webSocketConnection.on('event_table_day_timer', (eventTable: LoxoneDayTimerEvent[]) => {
+      this.filterAndLogAndEmitEvents(eventTable);
+    });
+    this.webSocketConnection.on('event_table_weather', (eventTable: LoxoneWeatherEvent[]) => {
+      this.filterAndLogAndEmitEvents(eventTable);
+    });
 
-    this.wired = true;
+    this.wiredConnection = this.webSocketConnection;
   }
 
   private filterAndLogAndEmitEvents(eventTable: LoxoneEvent[]): void {
@@ -736,7 +860,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   private async checkVersion(): Promise<void> {
-    const response = await fetch(new URL('jdev/cfg/apiKey', this.baseUrl));
+    const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', this.baseUrl), this.options.networkAdapter, this.log);
     if (response.status === 503) {
       throw new Error('Miniserver is rebooting');
     }
@@ -754,20 +878,27 @@ class LoxoneClient extends EventEmitter {
 
     const jsonString = data.LL.value.replace(/'/g, '"');
     const dataJson = JSON.parse(jsonString);
-    const version = dataJson.version;
-    const versionParts = version.split('.');
-    if (versionParts[0] < 11 || (versionParts[0] === 11 && versionParts[1] < 2)) {
-      this.log.error(`Unsupported Loxone firmware version, needs to be at least 11.2: ${version}`);
-      exit(1);
+    const version = String(dataJson.version);
+    const [major = Number.NaN, minor = Number.NaN] = version.split('.').map(Number);
+    if (!(major > 11 || (major === 11 && minor >= 2))) {
+      throw new UnsupportedFirmwareError(`Unsupported Loxone firmware version ${version}, needs to be at least 11.2`);
     }
 
     if (dataJson.httpsStatus) {
       this.isGen2 = true;
     }
+    this.isLocal = typeof dataJson.local === 'boolean' ? dataJson.local : undefined;
+    this.serialNr = typeof dataJson.snr === 'string' ? dataJson.snr : undefined;
   }
 
   private ensureReadyState(errorReason: string): void {
     if (this._state !== LoxoneClientState.ready) {
+      throw new Error(`Client is not in an expected state - ${errorReason}`);
+    }
+  }
+
+  private ensureReadyOrAuthenticatedState(errorReason: string): void {
+    if (this._state !== LoxoneClientState.ready && this._state !== LoxoneClientState.authenticated) {
       throw new Error(`Client is not in an expected state - ${errorReason}`);
     }
   }
@@ -803,6 +934,6 @@ class LoxoneClient extends EventEmitter {
 
 export { LoxoneAuthError };
 export type { LoxoneAuthErrorKind } from './LoxoneAuthError.js';
-export { fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
-export type { FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
+export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
+export type { ConsoleMfaCodeProviderOptions, FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
 export default LoxoneClient;

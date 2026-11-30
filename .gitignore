@@ -143,3 +143,6 @@ workbench.ts
 
 # loxone-ts-api token persistence
 .loxone-ts-api/
+
+# unsanitized network recordings
+recordings/

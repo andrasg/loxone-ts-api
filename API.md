@@ -1,0 +1,329 @@
+# API surface
+
+## `LoxoneClient`
+
+Key entrypoint to the module.
+
+```ts
+    LoxoneClient(
+        address: string,
+        username: string,
+        password: string,
+        clientOptions: Partial<LoxoneClientOptions>
+    )
+```
+
+### Parameters
+
+| parameter                             | description                                                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| address                               | IP address, hostname, URL or MAC address of the Loxone Miniserver                                                                                                                    |
+| username                              | username to use                                                                                                                                                                      |
+| password                              | password for the user                                                                                                                                                                |
+| clientOptions.autoReconnectEnabled    | optional parameter to override the default behavior of automatically reconnecting on failure/disconnection                                                                           |
+| clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                                                                |
+| clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                                                                  |
+| clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                                                                            |
+| clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                                                                 |
+| clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication                                                          |
+| clientOptions.tokenType               | optional parameter selecting the token type to request, `"web"` (short lived, default) or `"app"` (long lived)                                                                       |
+| clientOptions.tokenPersistenceEnabled | optional parameter to persist the token on disk and reuse it across connections, defaults to `false`                                                                                 |
+| clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory                                                           |
+| clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](README.md#multi-factor-authentication)                                     |
+| clientOptions.preferLocalConnection   | optional parameter to switch to the Miniserver's local address after connecting remotely, see [Switching to the local address](#switching-to-the-local-address), defaults to `false` |
+
+Instantiating a `LoxoneClient` instance does not trigger any network communication.
+
+To connect locally with TLS, pass the Loxone CloudDNS hostname of the local address, e.g. `https://192-168-1-47.{snr}.dyndns.loxonecloud.com:443`. If the hostname does not resolve, e.g. because the router's DNS rebind protection drops answers with private addresses, the client connects to the private IP address encoded in the hostname and still verifies the certificate against the hostname.
+
+### Local connection
+
+An IP address or hostname without a scheme is connected to via http, append the port if it is not 80, e.g. `192.168.1.47:8080`. To use https, pass a URL.
+
+#### Switching to the local address
+
+Set `clientOptions.preferLocalConnection` to have `connect()` switch to the Miniserver's local address when it connected remotely, e.g. via Remote Connect, CloudDNS or a public hostname. Commands, events and the token then go through the local network.
+
+```ts
+const client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass', { preferLocalConnection: true });
+await client.connect();
+```
+
+After authenticating and enabling keepalive, `connect()`:
+
+1. Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (`local` in `jdev/cfg/apiKey`). Otherwise the address the client connected to decides: it is remote unless it is a private IP address (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7) or a loopback address. The IP address is taken from the URL, from a CloudDNS hostname such as `192-168-1-47.{snr}.dyndns.loxonecloud.com`, or from DNS for other hostnames. A hostname that does not resolve counts as remote. As the Miniserver also reports `local` as `false` for clients in another subnet, e.g. via VPN, a private address is never switched away from.
+1. Downloads the structure file, available as `client.structureFile` afterwards, and reads the local address from `msInfo.localUrl`.
+1. Opens a new connection to the local address and authenticates with the current token, without needing the password or a login code. A Gen.1 Miniserver is connected to via http. A Gen.2 Miniserver is connected to via https, using the CloudDNS hostname of the local IP address, which its certificate is valid for, and the port in `localUrl`. The connection has 5 seconds to open.
+1. On success, closes the remote connection and continues on the local one. Otherwise stays on the remote connection.
+
+The client stays in the `authenticated` state meanwhile and emits `ready` once done, the remote connection is closed without emitting `disconnected`. A reconnect starts over from the configured address and switches again.
+
+The outcome is logged:
+
+| message                                                                     | level | meaning                                                                   |
+| --------------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------- |
+| `Connection is already local, staying on {url}`                             | info  | the connection is local, nothing to do                                    |
+| `No local address available, staying on {url}`                              | info  | the structure file has no `msInfo.localUrl`, or it is the current address |
+| `Could not get the local address, staying on {url}: {reason}`               | warn  | the structure file could not be downloaded                                |
+| `Switched to local connection {local} from {remote}`                        | info  | the client switched to the local address                                  |
+| `Local connection to {local} not successful, staying on {remote}: {reason}` | warn  | the local address could not be connected to or authenticated with         |
+
+Connecting to the local address can fail when the client is not in the Miniserver's network, a firewall blocks it, or, on a Gen.2 Miniserver, `msInfo.localUrl` contains an http port that does not serve https.
+
+## `LoxoneClient.connect()`
+
+Initiates the connection to the Loxone Miniserver, negotiates session keys and encryption parameters, as well as attempts token authentication.
+
+Goes through the following sequence
+
+1. Wire up events so LoxoneClient starts emitting connection and Loxone related events
+1. Checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 sets the state to `error` without reconnecting automatically
+1. Connects the WebSocket connection
+1. Performs key exchange and authentication, and schedules automatic token refresh
+1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`)
+1. Switches to the local address if `clientOptions.preferLocalConnection` is set and the connection is remote, see [Switching to the local address](#switching-to-the-local-address)
+
+### Parameters
+
+```ts
+async connect(existingToken: string = "")
+```
+
+| parameter     | description                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| existingToken | if supplied, uses the supplied token instead of acquiring a new one. If omitted and token persistence is enabled, the persisted token is used when valid |
+
+## `LoxoneClient.disconnect()`
+
+Disconnects the connection and cleans up internal states.
+
+### Parameters
+
+```ts
+async disconnect(preserveToken: boolean = clientOptions.tokenPersistenceEnabled)
+```
+
+| parameter     | description                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| preserveToken | optional parameter to skip killing the obtained token so it remains valid after disconnection. Defaults to `true` when token persistence is enabled, `false` otherwise |
+
+## `LoxoneClient.getStructureFile()`
+
+Retrieves the Loxone structure file (`LoxAPP3.json`)
+
+### Parameters
+
+```ts
+async getStructureFile()
+```
+
+## `LoxoneClient.parseStructureFile()`
+
+Parses the Loxone structure file (`LoxAPP3.json`). After calling this method, event updates will contain enriched information about the room, control and states. Each `State` of all `Control`s will also start remembering the latest event received (unless disabled by `clientOptions.maintainLatestEvents`)
+
+### Parameters
+
+```ts
+async parseStructureFile()
+```
+
+## `LoxoneClient.enableUpdates()`
+
+Enables the streaming of binary event updates.
+
+### Parameters
+
+```ts
+async enableUpdates()
+```
+
+## `LoxoneClient.sendTextCommand()`
+
+Sends a text command to the Miniserver and waits for the response till timeout (default: 5s, overridable). Automatically applies Command Encryption as needed.
+
+### Parameters
+
+```ts
+async sendTextCommand(command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage>
+```
+
+| parameter       | description                                                                          |
+| --------------- | ------------------------------------------------------------------------------------ |
+| command         | The Loxone command to execute                                                        |
+| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+
+### Returns
+
+`TextMessage` object with the response to the command, or an exception.
+
+## `LoxoneClient.sendFileCommand()`
+
+Retrieves a file from the Miniserver and waits for the response till timeout (default: 5s, overridable).
+
+### Parameters
+
+```ts
+async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage>
+```
+
+| parameter       | description                                                                          |
+| --------------- | ------------------------------------------------------------------------------------ |
+| filename        | Filename of the file to be retrieved                                                 |
+| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+
+### Returns
+
+`FileMessage` object with the file contents, or an exception.
+
+## `LoxoneClient.control()`
+
+Executes a command on a Loxone control identified by its UUID and waits for the response till timeout (default: 15s, overridable).
+
+See the Loxone [structure file](https://www.loxone.com/wp-content/uploads/datasheets/StructureFile.pdf) for documentation on possible commands.
+
+### Parameters
+
+```ts
+async control(uuid: UUID | string, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage>
+```
+
+| parameter       | description                                                                          |
+| --------------- | ------------------------------------------------------------------------------------ |
+| uuid            | UUID of the Loxone control to operate                                                |
+| command         | The command to send                                                                  |
+| timeoutOverride | optional parameter allowing override of the default 5s timeout. Unit is milliseconds |
+
+### Returns
+
+Resolves with the original `TextMessage` when `response.code === 200` and
+`response.value !== "0"`. This acknowledges the command response, not the resulting
+device state; state feedback remains authoritative.
+
+Rejects with the named export `LoxoneControlError` when:
+
+- The API response code is not 200 (including 404 or a missing code).
+- The API response code is 200 but the value is the string `"0"`, indicating unsuccessful
+  command execution. Only the string `"0"` is treated as this failure marker.
+
+The error message includes the control UUID, command, and response code.
+`error.response` retains the original `TextMessage`, including its `code`, `value`,
+`control`, and parsed response data. A 404 error also identifies the control as not found.
+Failures are logged; commands are not retried or compensated.
+
+Transport failures and calls made before the client is ready continue to reject with
+an `Error` whose `cause` is the original failure.
+
+**Compatibility change:** Non-200 responses and responses with `value: "0"` previously
+only logged errors and resolved. Callers must now handle their rejected promises.
+The successful return type remains `Promise<TextMessage>`.
+
+```ts
+import LoxoneClient, { LoxoneControlError } from 'loxone-ts-api';
+
+try {
+  await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
+} catch (error) {
+  if (error instanceof LoxoneControlError) {
+    console.error(error.message, error.response.code, error.response.value);
+  }
+  throw error; // Propagate the failure to the caller.
+}
+```
+
+## `LoxoneClient.find()`
+
+```ts
+async find(searchString: string): Promise<LoxoneFindResult>
+// LoxoneFindResult is a named type export: { controls: Control[]; states: State[] }
+```
+
+Searches category names, room names, control names (including parent/subcontrol paths)
+and state names using case-insensitive substring matching. Categories are resolved
+from the structure file; subcontrols inherit their parent's category when absent.
+A control matches its category, room or control path. A state matches those fields
+of its control or its own state name. A state-name-only match does not add its control
+to the controls array.
+
+An empty string or `"*"` returns everything. Other strings are literal substrings,
+not wildcard patterns or regular expressions. No matches returns empty arrays.
+The returned arrays contain the original objects from the client's collections.
+
+Every call prints a table, regardless of the configured log level.
+
+The method reuses an already parsed structure or parses a previously loaded one.
+Otherwise it fetches and parses the structure, connecting and authenticating first
+if necessary. A connection opened by `find()` is disconnected afterward, even on
+failure; an existing connection is left open. One-shot connections do not automatically
+retry. Calls made while the client is connecting/reconnecting reject if they need
+a connection. Connection, download and parsing failures are logged and reject the promise.
+
+```ts
+await new LoxoneClient(ip, user, pass).find('*'); // Print all controls and states.
+const { states } = await client.find('kitchen'); // Reuse an existing client.
+```
+
+## `LoxoneClient.setLogLevel()`
+
+Sets the log level. By default it is set to INFO.
+
+### Parameters
+
+```ts
+setLogLevel(level: LogLevel)
+```
+
+| parameter | description                                                    |
+| --------- | -------------------------------------------------------------- |
+| level     | Loglevel to set logging to. Uses the `node-ansi-logger` module |
+
+## `LoxoneClient.addUuidToWatchList()`
+
+Adds UUIDs to the watch list. Value and text update events will only be emitted for these UUIDs. If the watchlist is empty, all events will be emitted.
+
+### Parameters
+
+```ts
+addUuidToWatchList(uuid: string | string[])
+```
+
+| parameter | description                                             |
+| --------- | ------------------------------------------------------- |
+| uuid      | UUID string or array of strings to add to the watchlist |
+
+## `LoxoneClient.removeUuidFromWatchList()`
+
+Removes UUIDs from the watch list.
+
+### Parameters
+
+```ts
+removeUuidFromWatchList(uuid: string | string[])
+```
+
+| parameter | description                                                  |
+| --------- | ------------------------------------------------------------ |
+| uuid      | UUID string or array of strings to remove from the watchlist |
+
+## `LoxoneClient.checkToken()`
+
+Checks whether the token is still valid.
+
+### Parameters
+
+```ts
+async checkToken(token: string = "")
+```
+
+| parameter | description                                                                   |
+| --------- | ----------------------------------------------------------------------------- |
+| token     | If supplied, checks the supplied token instead of the remembered (active) one |
+
+## `LoxoneClient.refreshToken()`
+
+Refreshes the active token if it is still valid. If not, attempts to acquire a new one.
+
+### Parameters
+
+```ts
+async refreshToken()
+```

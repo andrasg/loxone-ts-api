@@ -3,6 +3,7 @@ import path from 'node:path';
 import { LogLevel } from 'node-ansi-logger';
 
 import type { LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
+import { type NetworkAdapter, NodeNetworkAdapter } from './Services/NetworkAdapter.js';
 
 /**
  * Type of token to request from the Miniserver.
@@ -36,10 +37,21 @@ class LoxoneClientOptions {
   /** Directory used for token persistence, defaults to '.loxone-ts-api' in the current working directory */
   public tokenPersistencePath: string;
   /**
-   * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path).
+   * Supplies the Multi-Factor Authentication login code sent by email, e.g. fileMfaCodeProvider(path) or consoleMfaCodeProvider().
    * When omitted, users requiring a login code can only authenticate with an existing token
    */
   public mfaCodeProvider: LoxoneMfaCodeProvider | undefined;
+  /**
+   * Whether to switch to the Miniserver's local address after connecting remotely, e.g. via Remote Connect, defaults
+   * to false, which only uses the supplied address
+   */
+  public preferLocalConnection: boolean;
+  /**
+   * Network adapter all DNS lookups, http(s) requests and websocket connections go through, defaults to a
+   * NodeNetworkAdapter using Node.js DNS, fetch and the ws package. Replaced in tests to simulate the network
+   * @internal
+   */
+  public networkAdapter: NetworkAdapter;
 
   constructor(options: Partial<LoxoneClientOptions> = {}) {
     this.logLevel = options.logLevel ?? LogLevel.INFO;
@@ -56,6 +68,8 @@ class LoxoneClientOptions {
     this.tokenPersistenceEnabled = options.tokenPersistenceEnabled ?? false;
     this.tokenPersistencePath = options.tokenPersistencePath ?? path.join(process.cwd(), '.loxone-ts-api');
     this.mfaCodeProvider = options.mfaCodeProvider;
+    this.preferLocalConnection = options.preferLocalConnection ?? false;
+    this.networkAdapter = options.networkAdapter ?? new NodeNetworkAdapter();
   }
 }
 

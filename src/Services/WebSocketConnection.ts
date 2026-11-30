@@ -3,18 +3,20 @@ import EventEmitter from 'node:events';
 import { type AnsiLogger, GREY } from 'node-ansi-logger';
 import { WebSocket } from 'ws';
 
-import type LoxoneClient from '../LoxoneClient.js';
 import LoxoneDayTimerEvent from '../LoxoneEvents/LoxoneDayTimerEvent.js';
 import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.js';
 import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import { cloudDnsLookup } from '../Utils/CloudDnsLookup.js';
 import { maskEnc } from '../Utils/Masker.js';
 import { rawDataToString } from '../Utils/RawData.js';
 import FileMessage from '../WebSocketMessages/FileMessage.js';
 import MessageType from '../WebSocketMessages/MessageType.js';
 import ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
 import TextMessage from '../WebSocketMessages/TextMessage.js';
+import type CommandEncryption from './CommandEncryption.js';
+import type { NetworkAdapter } from './NetworkAdapter.js';
 import type WebSocketConnectionEvents from './WebSocketConnectionEvents.js';
 
 // Generic pending queue entry for text/file command promises
@@ -33,7 +35,8 @@ class WebSocketConnection extends EventEmitter {
   private nextExpectedMessageType: MessageType = MessageType.HEADER;
   private ws: WebSocket | undefined;
   private baseUrl: URL | undefined;
-  private loxoneClient: LoxoneClient;
+  // set by the Auth authenticating this connection
+  commandEncryption: CommandEncryption | undefined;
 
   // keepalive handling
   private keepAliveInterval: NodeJS.Timeout | undefined;
@@ -49,23 +52,31 @@ class WebSocketConnection extends EventEmitter {
   private lastFilenameRequested = '';
   private log: AnsiLogger;
   private messageLog: boolean;
+  private network: NetworkAdapter;
 
-  constructor(loxoneClient: LoxoneClient, log: AnsiLogger, commandTimeout: number, messageLog: boolean) {
+  constructor(log: AnsiLogger, commandTimeout: number, messageLog: boolean, network: NetworkAdapter) {
     super();
-    this.loxoneClient = loxoneClient;
     this.COMMAND_TIMEOUT = commandTimeout;
     this.log = log;
     this.messageLog = messageLog;
+    this.network = network;
   }
 
-  async connect(baseUrl: URL): Promise<void> {
+  /**
+   * Opens the websocket connection
+   * @param {URL} baseUrl Base URL of the Miniserver
+   * @param {number} [handshakeTimeout] (optional) time in milliseconds the connection has to open in
+   * @returns {Promise<void>} resolves when the connection is open
+   */
+  async connect(baseUrl: URL, handshakeTimeout?: number): Promise<void> {
     this.baseUrl = baseUrl;
     if (!this.baseUrl) {
       throw new Error('Base URL is not set, cannot get public key');
     }
     const wsUrl = new URL('ws/rfc6455', this.baseUrl);
     wsUrl.protocol = this.baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-    this.ws = new WebSocket(wsUrl, 'remotecontrol');
+    const lookup = await cloudDnsLookup(this.baseUrl, this.network, this.log);
+    this.ws = this.network.openWebSocket(wsUrl, 'remotecontrol', { lookup, handshakeTimeout });
     this.ws.on('open', () => {
       this.emit('connected');
     });
@@ -130,6 +141,17 @@ class WebSocketConnection extends EventEmitter {
   }
 
   cleanupAfterDisconnectOrError(reason: string): void {
+    // "disconnected" is emitted once per websocket, e.g. not again when disconnecting after the Miniserver closed it
+    const wasConnected = this.ws !== undefined;
+    this.close(reason);
+    if (wasConnected) this.emit('disconnected', reason);
+  }
+
+  /**
+   * Closes the connection without emitting "disconnected", e.g. when it is closed as part of authenticating
+   * @param {string} reason The reason pending commands are rejected with
+   */
+  close(reason: string): void {
     // stop keepalive timers immediately when intentionally disconnecting
     this.stopKeepAlive();
     this.cleanCommandQueueAndRejectPromises(reason);
@@ -140,7 +162,6 @@ class WebSocketConnection extends EventEmitter {
       }
       this.ws = undefined;
     }
-    this.emit('disconnected', reason);
   }
 
   handleMessage(data: WebSocket.RawData, isBinary: boolean): void {
@@ -281,6 +302,10 @@ class WebSocketConnection extends EventEmitter {
       throw new Error('Cannot send websocket command, readystate is not open');
     }
 
+    if (encrypt && !this.commandEncryption) {
+      throw new Error('Cannot send encrypted websocket command, no command encryption is set up');
+    }
+
     return new Promise<T>((resolve, reject) => {
       // create timeout to reject the promise if no matching text arrives
       const timer = setTimeout(() => {
@@ -292,7 +317,7 @@ class WebSocketConnection extends EventEmitter {
 
       const commandDefinition = {
         originalCommand: command,
-        encryptedCommand: encrypt ? this.loxoneClient.auth.commandEncryption.getEncryptedCommand(command) : undefined,
+        encryptedCommand: encrypt ? this.commandEncryption?.getEncryptedCommand(command) : undefined,
       };
 
       // enqueue the pending command
