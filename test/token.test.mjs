@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -161,6 +161,95 @@ void test('killing a token removes it from the store', async (t) => {
   await authOf(client).tokenHandler.acquireToken();
   await client.disconnect({ killToken: true });
   assert.equal(await authOf(createClient(dir)).tokenHandler.authenticateWithPersistedToken(), false);
+});
+
+void test('connect reuses the persisted token per Miniserver address and username', async (t) => {
+  const dir = await tempDir(t);
+  const miniserver = new FakeMiniserver({ users: { user: 'pass', other: 'pass' } });
+  const networkAdapter = new FakeNetwork().listen('192.168.1.47:80', miniserver, { local: true }).listen('192.168.1.48:80', miniserver, { local: true });
+  const connect = async (address = '192.168.1.47', username = 'user') => {
+    const client = new LoxoneClient(address, username, 'pass', {
+      logLevel: LogLevel.NONE,
+      autoReconnectEnabled: false,
+      keepAliveEnabled: false,
+      tokenPersistenceEnabled: true,
+      tokenPersistencePath: dir,
+      networkAdapter,
+    });
+    t.after(async () => client.disconnect({ killToken: false }));
+    await client.connect();
+    return { client, authenticatedWith: miniserver.sessions.at(-1).authenticatedWith };
+  };
+
+  const first = await connect();
+  assert.equal(first.authenticatedWith, 'password');
+  const { token } = first.client;
+  await first.client.disconnect();
+  assert.ok(miniserver.tokens.has(token), 'disconnect must keep a persisted token');
+
+  const second = await connect();
+  assert.equal(second.authenticatedWith, 'token');
+  assert.equal(second.client.token, token);
+  assert.equal(miniserver.tokens.size, 1);
+
+  for (const [address, username] of [
+    ['192.168.1.47', 'other'],
+    ['192.168.1.48', 'user'],
+  ]) {
+    const { client, authenticatedWith } = await connect(address, username);
+    assert.equal(authenticatedWith, 'password', `${username}@${address} must not use the token of user@192.168.1.47`);
+    assert.notEqual(client.token, token);
+  }
+});
+
+void test('a refreshed token replaces the persisted one', async (t) => {
+  const dir = await tempDir(t);
+  const send = mockMiniserver(t, (cmd) =>
+    cmd.startsWith('jdev/sys/refreshjwt/') ? response(200, { token: 'jwt-2', validUntil: validUntil(86400) }) : response(200, { validUntil: validUntil(86400) }),
+  );
+  const handler = authOf(createClient(dir)).tokenHandler;
+  handler.token = 'jwt-1';
+  handler.validUntilDateUTC = new Date(Date.now() + 86_400_000);
+  await handler.refreshToken();
+  handler.clearScheduledRefresh();
+  assert.match(send.mock.calls[0].arguments[0], /^jdev\/sys\/refreshjwt\//);
+
+  const other = authOf(createClient(dir)).tokenHandler;
+  assert.equal(await other.authenticateWithPersistedToken(), true);
+  other.clearScheduledRefresh();
+  assert.equal(other.token, 'jwt-2');
+});
+
+void test('connect still authenticates when the token store is unusable', async (t) => {
+  // a file where the store's folder should be makes every storage operation fail
+  const dir = await tempDir(t);
+  await mkdir(path.dirname(dir), { recursive: true });
+  await writeFile(dir, '');
+  const miniserver = new FakeMiniserver();
+  const networkAdapter = new FakeNetwork().listen('192.168.1.47:80', miniserver, { local: true });
+  const client = new LoxoneClient('192.168.1.47', 'user', 'pass', {
+    logLevel: LogLevel.NONE,
+    autoReconnectEnabled: false,
+    keepAliveEnabled: false,
+    tokenPersistenceEnabled: true,
+    tokenPersistencePath: dir,
+    networkAdapter,
+  });
+  const warn = t.mock.method(Reflect.get(client, 'log'), 'warn');
+  t.after(async () => client.disconnect());
+
+  await client.connect();
+  assert.equal(client.state, LoxoneClientState.ready);
+  assert.equal(miniserver.sessions.at(-1).authenticatedWith, 'password');
+  const warnings = warn.mock.calls.map((call) => String(call.arguments[0]));
+  assert.ok(
+    warnings.some((message) => message.startsWith('Could not load persisted token')),
+    warnings.join('\n'),
+  );
+  assert.ok(
+    warnings.some((message) => message.startsWith('Could not persist token')),
+    warnings.join('\n'),
+  );
 });
 
 const authErrorCases = [
