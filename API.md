@@ -220,7 +220,7 @@ only logged errors and resolved. Callers must now handle their rejected promises
 The successful return type remains `Promise<TextMessage>`.
 
 ```ts
-import LoxoneClient, { LoxoneControlError } from 'loxone-ts-api';
+import { LoxoneClient, LoxoneControlError } from 'loxone-ts-api';
 
 try {
   await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');

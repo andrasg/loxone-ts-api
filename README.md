@@ -121,7 +121,7 @@ The provider receives the masked email address (`to`), the code `length`, `attem
 `fileMfaCodeProvider(path)` waits for the code to be written to a file, useful for headless setups like Docker. It removes any existing file before waiting, so a stale code is never used, and removes the file once read:
 
 ```ts
-import LoxoneClient, { fileMfaCodeProvider } from 'loxone-ts-api';
+import { LoxoneClient, fileMfaCodeProvider } from 'loxone-ts-api';
 
 const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
   tokenType: 'app',
@@ -137,7 +137,7 @@ docker exec my-container sh -c 'echo 123456 > /data/mfa-code'
 `consoleMfaCodeProvider()` prompts for the code on the command line, useful for interactive scripts. It prompts again until a valid code is entered and stops waiting when the code expires, `disconnect()` is called or the input ends. It reads from `process.stdin` and writes to `process.stdout` unless other `input` and `output` streams are passed:
 
 ```ts
-import LoxoneClient, { consoleMfaCodeProvider } from 'loxone-ts-api';
+import { LoxoneClient, consoleMfaCodeProvider } from 'loxone-ts-api';
 
 const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
   mfaCodeProvider: consoleMfaCodeProvider(),

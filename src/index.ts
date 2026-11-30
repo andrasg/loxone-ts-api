@@ -1,7 +1,4 @@
-import LoxoneClient from './LoxoneClient.js';
-
-export default LoxoneClient;
-export { LoxoneClient };
+export { LoxoneClient } from './LoxoneClient.js';
 export type { LogLevelName } from './LoxoneClient.js';
 export type { LoxoneFindResult } from './Structure/LoxoneStructure.js';
 export type { default as LoxoneClientEvents } from './LoxoneClientEvents.js';
