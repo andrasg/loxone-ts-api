@@ -169,7 +169,7 @@ class LoxoneClient extends EventEmitter {
 
       // 2. resolve the configured address into a base URL
       this.baseUrl = await resolveBaseUrl(this.address);
-      this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
+      if (this.address !== this.baseUrl.origin) this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
 
       // 3. check version and https
       await this.checkVersion();
@@ -206,7 +206,8 @@ class LoxoneClient extends EventEmitter {
 
       // 7. switch to the local address when connected remotely
       if (this.options.preferLocal) {
-        await this.upgradeToLocal();
+        this.log.info('Discovering if local connection is available');
+        await this.trySwitchToLocal();
         // disconnected meanwhile, reconnecting is up to the disconnect handling
         if ((this._state as LoxoneClientState) !== LoxoneClientState.authenticated) return;
       }
@@ -417,20 +418,6 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Gets the IP address of the Loxone Miniserver in its local network.
-   * @returns {Promise<string>} The IP address, e.g. 192.168.1.47
-   * @throws {Error} If the client is not ready or the Miniserver refuses the request.
-   */
-  async getIp(): Promise<string> {
-    const response = await this.sendTextCommand('jdev/cfg/ip');
-    if (response.code !== 200) {
-      this.log.error(`Could not get IP address: response code ${response.code}`);
-      throw new Error(`Could not get IP address: response code ${response.code}`);
-    }
-    return String(response.value);
-  }
-
-  /**
    * Sends a text command to the Loxone Miniserver. If a Miniserver Gen.1 is used, command encryption will be used.
    * @param {string} command The command to send
    * @param {number} timeoutOverride (optional) timeoutoverride for this command
@@ -457,7 +444,7 @@ class LoxoneClient extends EventEmitter {
    */
   async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
     try {
-      this.ensureReadyState('Not connected and authenticated, cannot send command');
+      this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
       return await this.webSocketConnection?.sendUnencryptedFileCommand(filename, timeoutOverride);
     } catch (error: unknown) {
       this.log.error(`${filename} - Could not send file command: ${describeError(error)}`, error);
@@ -682,16 +669,21 @@ class LoxoneClient extends EventEmitter {
    * Replaces a remote connection with one to the local address in the structure file's msInfo.localUrl,
    * authenticated with the current token. Stays on the remote connection if the local one cannot be established.
    */
-  private async upgradeToLocal(): Promise<void> {
+  private async trySwitchToLocal(): Promise<void> {
     const remoteUrl = this.baseUrl;
     const token = this.auth.tokenHandler.token;
-    if (!remoteUrl || !token || !(await this.isRemoteConnection())) return;
+    if (!remoteUrl || !token) return;
 
+    if (!(await this.isRemoteConnection())) {
+      this.log.info(`Connection is already local, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    // Build the local URL candidate from the structure file's msInfo.localUrl
     let localUrl: URL | undefined;
     try {
-      const structureFile = (await this.webSocketConnection.sendUnencryptedFileCommand('data/LoxAPP3.json')).data;
-      this.structureFile = structureFile;
-      const msInfo = structureFile?.msInfo;
+      await this.getStructureFile();
+      const msInfo = this.structureFile.msInfo;
       if (typeof msInfo?.localUrl === 'string' && msInfo.localUrl) {
         localUrl = buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.serialNr);
       }
@@ -704,7 +696,11 @@ class LoxoneClient extends EventEmitter {
       return;
     }
 
-    this.log.info(`Connecting locally to ${localUrl.origin}`);
+    this.log.info(`Discovered local address ${localUrl.origin}`);
+
+    this.log.info('  Trying to connect locally...');
+
+    // Try connecting to the local address
     const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled);
     const auth = this.createAuth(connection);
     try {
@@ -723,15 +719,16 @@ class LoxoneClient extends EventEmitter {
       return;
     }
 
+    // Replace websocket connection with the local connection
     this.auth.tokenHandler.clearScheduledRefresh();
     this.webSocketConnection.removeAllListeners();
-    this.webSocketConnection.close('Upgraded to local connection');
+    this.webSocketConnection.close('Switched to local connection');
     this.webSocketConnection = connection;
     this.auth = auth;
     this.baseUrl = localUrl;
     this.wireUpEvents();
     if (this.options.keepAliveEnabled) connection.enableKeepAlive();
-    this.log.info(`Upgraded to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
+    this.log.info(`Switched to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
   }
 
   private wireUpEvents(): void {
@@ -882,6 +879,12 @@ class LoxoneClient extends EventEmitter {
 
   private ensureReadyState(errorReason: string): void {
     if (this._state !== LoxoneClientState.ready) {
+      throw new Error(`Client is not in an expected state - ${errorReason}`);
+    }
+  }
+
+  private ensureReadyOrAuthenticatedState(errorReason: string): void {
+    if (this._state !== LoxoneClientState.ready && this._state !== LoxoneClientState.authenticated) {
       throw new Error(`Client is not in an expected state - ${errorReason}`);
     }
   }
