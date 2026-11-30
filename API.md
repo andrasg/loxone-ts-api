@@ -31,6 +31,7 @@ Key entrypoint to the module.
 | clientOptions.tokenPersistencePath    | optional parameter to override the token persistence folder, defaults to `.loxone-ts-api` in the current working directory                                                           |
 | clientOptions.mfaCodeProvider         | optional function supplying the Multi-Factor Authentication login code, see [Multi-Factor Authentication](README.md#multi-factor-authentication)                                     |
 | clientOptions.preferLocalConnection   | optional parameter to switch to the Miniserver's local address after connecting remotely, see [Switching to the local address](#switching-to-the-local-address), defaults to `false` |
+| clientOptions.networkAdapter          | optional adapter all DNS lookups, http(s) requests and websocket connections go through, see [Network adapter](#network-adapter), defaults to a `NodeNetworkAdapter`                 |
 
 Instantiating a `LoxoneClient` instance does not trigger any network communication.
 
@@ -69,6 +70,31 @@ The outcome is logged:
 | `Local connection to {local} not successful, staying on {remote}: {reason}` | warn  | the local address could not be connected to or authenticated with         |
 
 Connecting to the local address can fail when the client is not in the Miniserver's network, a firewall blocks it, or, on a Gen.2 Miniserver, `msInfo.localUrl` contains an http port that does not serve https.
+
+### Network adapter
+
+All DNS lookups, http(s) requests and websocket connections of the client go through `clientOptions.networkAdapter`, an implementation of the `NetworkAdapter` interface:
+
+| method                                   | description                                                                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `lookup(hostname)`                       | resolves a hostname to `{ address, family }`, rejects when it does not resolve                                        |
+| `fetch(url, { lookup? })`                | sends a GET request, `lookup` replaces DNS for the request, e.g. for a CloudDNS hostname dropped by rebind protection |
+| `openWebSocket(url, protocol, options?)` | opens a `ws` websocket, `options` holds an optional `lookup` and `handshakeTimeout`                                   |
+
+The default `NodeNetworkAdapter` uses Node.js DNS, `fetch`, `https.get` when a lookup override is given, and the `ws` package. Replace or extend it to route, observe or simulate the network, e.g. in tests:
+
+```ts
+import LoxoneClient, { type NetworkFetchOptions, NodeNetworkAdapter } from 'loxone-ts-api';
+
+class LoggingNetworkAdapter extends NodeNetworkAdapter {
+  async fetch(url: URL, options?: NetworkFetchOptions): Promise<Response> {
+    console.log(`GET ${url.href}`);
+    return super.fetch(url, options);
+  }
+}
+
+const client = new LoxoneClient('192.168.1.47', 'user', 'pass', { networkAdapter: new LoggingNetworkAdapter() });
+```
 
 ## `LoxoneClient.connect()`
 

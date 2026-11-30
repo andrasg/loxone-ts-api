@@ -16,6 +16,7 @@ import MessageType from '../WebSocketMessages/MessageType.js';
 import ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
 import TextMessage from '../WebSocketMessages/TextMessage.js';
 import type CommandEncryption from './CommandEncryption.js';
+import type { NetworkAdapter } from './NetworkAdapter.js';
 import type WebSocketConnectionEvents from './WebSocketConnectionEvents.js';
 
 // Generic pending queue entry for text/file command promises
@@ -51,12 +52,14 @@ class WebSocketConnection extends EventEmitter {
   private lastFilenameRequested = '';
   private log: AnsiLogger;
   private messageLog: boolean;
+  private network: NetworkAdapter;
 
-  constructor(log: AnsiLogger, commandTimeout: number, messageLog: boolean) {
+  constructor(log: AnsiLogger, commandTimeout: number, messageLog: boolean, network: NetworkAdapter) {
     super();
     this.COMMAND_TIMEOUT = commandTimeout;
     this.log = log;
     this.messageLog = messageLog;
+    this.network = network;
   }
 
   /**
@@ -72,8 +75,8 @@ class WebSocketConnection extends EventEmitter {
     }
     const wsUrl = new URL('ws/rfc6455', this.baseUrl);
     wsUrl.protocol = this.baseUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-    const lookup = await cloudDnsLookup(this.baseUrl, this.log);
-    this.ws = new WebSocket(wsUrl, 'remotecontrol', { ...(lookup && { lookup }), ...(handshakeTimeout && { handshakeTimeout }) });
+    const lookup = await cloudDnsLookup(this.baseUrl, this.network, this.log);
+    this.ws = this.network.openWebSocket(wsUrl, 'remotecontrol', { lookup, handshakeTimeout });
     this.ws.on('open', () => {
       this.emit('connected');
     });

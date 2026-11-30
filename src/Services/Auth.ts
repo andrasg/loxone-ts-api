@@ -6,6 +6,7 @@ import type { LoxoneClientOptions } from '../LoxoneClientOptions.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';
 import CommandEncryption from './CommandEncryption.js';
+import type { NetworkAdapter } from './NetworkAdapter.js';
 import TokenHandler from './TokenHandler.js';
 import type TokenStore from './TokenStore.js';
 
@@ -22,12 +23,14 @@ class Auth {
   userSalt: string | undefined;
   commandEncryption: CommandEncryption;
   log: AnsiLogger;
+  private network: NetworkAdapter;
 
   constructor(log: AnsiLogger, connection: WebSocketConnection, username: string, password: string, options: LoxoneClientOptions, tokenStore?: TokenStore) {
     this.log = log;
     this.connection = connection;
     this.username = username;
     this.password = password;
+    this.network = options.networkAdapter;
 
     this.tokenHandler = new TokenHandler(this, log, this.connection, this.username, this.password, options, tokenStore);
     this.commandEncryption = new CommandEncryption(this);
@@ -78,7 +81,7 @@ class Auth {
     if (!this.baseUrl) {
       throw new Error('Base URL is not set, cannot get public key');
     }
-    const response = await cloudDnsFetch(new URL('jdev/sys/getcertificate', this.baseUrl), this.log);
+    const response = await cloudDnsFetch(new URL('jdev/sys/getcertificate', this.baseUrl), this.network, this.log);
     this.parsePublicKey(await response.text());
   }
 

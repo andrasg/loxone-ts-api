@@ -1,5 +1,6 @@
-import dns from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
+
+import type { NetworkAdapter } from '../Services/NetworkAdapter.js';
 
 const CLOUD_DNS_SUFFIX = '.dyndns.loxonecloud.com';
 
@@ -69,16 +70,17 @@ function stripBrackets(hostname: string): string {
  * Checks whether a URL points to the local network, i.e. to a private or loopback IP address. The IP address of a
  * CloudDNS hostname is taken from the hostname, other hostnames are resolved via DNS.
  * @param {URL} url URL to check
+ * @param {NetworkAdapter} network network adapter resolving hostnames
  * @returns {Promise<boolean>} true if the URL points to a private or loopback IP address, false otherwise, including
  * hostnames that do not resolve
  */
-export async function isLocalUrl(url: URL): Promise<boolean> {
+export async function isLocalUrl(url: URL, network: NetworkAdapter): Promise<boolean> {
   const hostname = stripBrackets(url.hostname);
   let address = isIP(hostname) ? hostname : undefined;
   if (!address && isCloudDnsHostname(hostname)) address = ipFromCloudDnsHostname(hostname);
   if (!address) {
     try {
-      ({ address } = await dns.lookup(hostname));
+      ({ address } = await network.lookup(hostname));
     } catch {
       return false;
     }

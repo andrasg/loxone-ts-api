@@ -14,6 +14,7 @@ import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
 import TextMessage from '../dist/WebSocketMessages/TextMessage.js';
+import { answerLL, fakeNetwork } from './network.mjs';
 
 const epoch2009 = Date.UTC(2009, 0, 1);
 // the Miniserver returns validUntil as a number
@@ -275,8 +276,8 @@ void test('connect stops on unsupported firmware versions without reconnecting',
     ['12.0.2.24', true],
     ['17.3.1.2', true],
   ]) {
-    t.mock.method(globalThis, 'fetch', async () => Promise.resolve(Response.json({ LL: { Code: '200', value: `{'version':'${version}','httpsStatus':0}` } })));
-    const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE });
+    const networkAdapter = fakeNetwork(t, { fetch: answerLL({ version, httpsStatus: 0 }) });
+    const client = new LoxoneClient('localhost', 'user', 'pass', { logLevel: LogLevel.NONE, networkAdapter });
     if (supported) {
       Reflect.set(client, 'baseUrl', new URL('http://localhost'));
       await client.checkVersion();
@@ -588,9 +589,9 @@ void test('consoleMfaCodeProvider prompts until a valid login code is entered', 
   await assert.rejects(ended, /Input closed before a login code was entered/);
 });
 
-void test('a response is matched to its command when the Miniserver drops the query string', async () => {
+void test('a response is matched to its command when the Miniserver drops the query string', async (t) => {
   const command = 'jdev/sys/getjwt/hash/user/2/uuid/info?otp=abc';
-  const connection = new WebSocketConnection(Reflect.get(createClient(''), 'log'), 1000, false);
+  const connection = new WebSocketConnection(Reflect.get(createClient(''), 'log'), 1000, false, fakeNetwork(t));
   Reflect.set(connection, 'ws', { readyState: 1, send: () => null });
   const pendingResponse = connection.sendUnencryptedTextCommand(command);
 
@@ -610,11 +611,9 @@ async function connectPreferLocal(t, { address = '203.0.113.10', apiKey, msInfo,
     this.emit('connected');
     return Promise.resolve();
   });
-  t.mock.method(globalThis, 'fetch', async () =>
-    Promise.resolve(Response.json({ LL: { Code: '200', value: JSON.stringify({ version: '17.3.1.2', ...apiKey }).replaceAll('"', "'") } })),
-  );
+  const networkAdapter = fakeNetwork(t, { fetch: answerLL({ version: '17.3.1.2', ...apiKey }) });
   const file = t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data: { msInfo } }));
-  const client = new LoxoneClient(address, 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocalConnection: true });
+  const client = new LoxoneClient(address, 'user', 'pass', { logLevel: LogLevel.NONE, keepAliveEnabled: false, preferLocalConnection: true, networkAdapter });
   t.after(() => client.auth.tokenHandler.clearScheduledRefresh());
   const remote = { connection: Reflect.get(client, 'webSocketConnection'), auth: client.auth };
   const info = t.mock.method(Reflect.get(client, 'log'), 'info');

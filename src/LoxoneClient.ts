@@ -136,7 +136,7 @@ class LoxoneClient extends EventEmitter {
     });
     this.address = address;
     this.username = username;
-    this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled);
+    this.webSocketConnection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, options.messageLogEnabled, options.networkAdapter);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
     this.createAuth = (connection): Auth => new Auth(this.log, connection, username, password, options, tokenStore);
     this.auth = this.createAuth(this.webSocketConnection);
@@ -168,7 +168,7 @@ class LoxoneClient extends EventEmitter {
       this.wireUpEvents();
 
       // 2. resolve the configured address into a base URL
-      this.baseUrl = await resolveBaseUrl(this.address);
+      this.baseUrl = await resolveBaseUrl(this.address, this.options.networkAdapter);
       if (this.address !== this.baseUrl.origin) this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
 
       // 3. check version and https
@@ -662,7 +662,7 @@ class LoxoneClient extends EventEmitter {
    */
   private async isRemoteConnection(): Promise<boolean> {
     if (this.isLocal === true) return false;
-    return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl));
+    return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl, this.options.networkAdapter));
   }
 
   /**
@@ -701,7 +701,7 @@ class LoxoneClient extends EventEmitter {
     this.log.info('  Trying to connect locally...');
 
     // Try connecting to the local address
-    const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled);
+    const connection = new WebSocketConnection(this.log, this.COMMAND_TIMEOUT, this.options.messageLogEnabled, this.options.networkAdapter);
     const auth = this.createAuth(connection);
     try {
       await connection.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
@@ -846,7 +846,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   private async checkVersion(): Promise<void> {
-    const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', this.baseUrl), this.log);
+    const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', this.baseUrl), this.options.networkAdapter, this.log);
     if (response.status === 503) {
       throw new Error('Miniserver is rebooting');
     }
@@ -921,5 +921,7 @@ class LoxoneClient extends EventEmitter {
 export { LoxoneAuthError };
 export type { LoxoneAuthErrorKind } from './LoxoneAuthError.js';
 export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
+export { NodeNetworkAdapter } from './Services/NetworkAdapter.js';
+export type { NetworkAdapter, NetworkFetchOptions, NetworkWebSocketOptions } from './Services/NetworkAdapter.js';
 export type { ConsoleMfaCodeProviderOptions, FileMfaCodeProviderOptions, LoxoneMfaCodeProvider, LoxoneMfaCodeRequest } from './LoxoneMfaCodeProvider.js';
 export default LoxoneClient;
