@@ -110,7 +110,7 @@ void test('disconnect keeps the token when persistence is enabled', async (t) =>
     [false, true],
   ]) {
     const client = createClient(await tempDir(t), { tokenPersistenceEnabled });
-    Reflect.set(client, '_state', LoxoneClientState.ready);
+    Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
     const kill = t.mock.method(client.auth.tokenHandler, 'killToken', async () => Promise.resolve());
     await client.disconnect();
     assert.equal(kill.mock.callCount(), killed ? 1 : 0);

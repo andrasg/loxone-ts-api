@@ -198,7 +198,7 @@ void test('ready clients remain connected and reuse the parsed structure on subs
   captureTable(t);
   const network = mockNetwork(t);
   const client = createClient();
-  Reflect.set(client, '_state', LoxoneClientState.ready);
+  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
   const connect = t.mock.method(client, 'connect');
   const disconnect = t.mock.method(client, 'disconnect');
   const parse = t.mock.method(client, 'parseStructureFile');
@@ -235,7 +235,7 @@ for (const ready of [false, true]) {
     const cause = new Error('Download failed');
     mockNetwork(t);
     const client = createClient();
-    if (ready) Reflect.set(client, '_state', LoxoneClientState.ready);
+    if (ready) Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
     t.mock.method(client, 'getStructureFile', async () => Promise.reject(cause));
     const disconnect = t.mock.method(client, 'disconnect');
 
@@ -290,7 +290,7 @@ for (const state of [LoxoneClientState.connecting, LoxoneClientState.reconnectin
   void test(`does not interfere with a client that is ${state}`, async (t) => {
     captureTable(t);
     const client = createClient();
-    Reflect.set(client, '_state', state);
+    Reflect.set(Reflect.get(client, 'stateMachine'), '_current', state);
     const connect = t.mock.method(client, 'connect');
     const disconnect = t.mock.method(client, 'disconnect');
 

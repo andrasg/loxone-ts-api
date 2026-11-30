@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { AnsiLogger, LogLevel, nf, TimestampFormat, YELLOW } from 'node-ansi-logger';
+import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
 
 import { LoginCodeRequestAborted } from './Errors/LoginCodeRequestAborted.js';
 import { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
@@ -13,6 +13,7 @@ import EventDispatcher from './LoxoneEvents/EventDispatcher.js';
 import { resolveBaseUrl } from './Network/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
+import ClientStateMachine from './Services/ClientStateMachine.js';
 import MfaLoginFlow, { type LoginCode } from './Services/MfaLoginFlow.js';
 import { fetchMiniserverInfo, type MiniserverInfo } from './Services/MiniserverInfo.js';
 import Session, { type SessionFactory } from './Services/Session.js';
@@ -45,7 +46,7 @@ class LoxoneClient extends EventEmitter {
   // reported by the Miniserver when connecting
   private miniserver: MiniserverInfo | undefined;
   private wiredConnection: WebSocketConnection | undefined;
-  private _state: LoxoneClientState = LoxoneClientState.disconnected;
+  private readonly stateMachine: ClientStateMachine;
   private readonly structure = new LoxoneStructure();
   private readonly events: EventDispatcher;
   private autoReconnect: AutoReconnect;
@@ -61,7 +62,7 @@ class LoxoneClient extends EventEmitter {
    * @returns {LoxoneClientState} The current state of the Loxone client
    */
   public get state(): LoxoneClientState {
-    return this._state;
+    return this.stateMachine.current;
   }
   /**
    * The authentication of the current connection, e.g. auth.tokenHandler.token is the token in use
@@ -119,6 +120,7 @@ class LoxoneClient extends EventEmitter {
         logLevel: options.logLevel,
       });
     if (clientOptions.logger && clientOptions.logLevel !== undefined) this.log.logLevel = clientOptions.logLevel;
+    this.stateMachine = new ClientStateMachine(this.log, (state) => this.emit('stateChanged', state));
     this.address = address;
     this.username = username;
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
@@ -139,7 +141,7 @@ class LoxoneClient extends EventEmitter {
    * persistence is enabled, the persisted token is used if still valid, otherwise a new token is acquired.
    */
   async connect(existingToken?: string): Promise<void> {
-    if (this._state !== LoxoneClientState.disconnected && this._state !== LoxoneClientState.error) {
+    if (!this.stateMachine.is(LoxoneClientState.disconnected, LoxoneClientState.error)) {
       this.log.warn('Not in disconnected or error state, ignoring connect call');
       return;
     }
@@ -201,7 +203,7 @@ class LoxoneClient extends EventEmitter {
         this.log.info('Discovering if local connection is available');
         await this.trySwitchToLocal();
         // disconnected meanwhile, reconnecting is up to the disconnect handling
-        if ((this._state as LoxoneClientState) !== LoxoneClientState.authenticated) return;
+        if (!this.stateMachine.is(LoxoneClientState.authenticated)) return;
       }
 
       // 8. we're ready
@@ -244,29 +246,23 @@ class LoxoneClient extends EventEmitter {
    */
   // oxlint-disable-next-line typescript/no-explicit-any
   async getStructureFile(): Promise<any> {
-    try {
+    return this.operation(`Could not get structure file`, async () => {
       const structureFileMessage = await this.sendFileCommand('data/LoxAPP3.json');
       this.structureFile = structureFileMessage.data;
       this.log.info(`Received structure file with last modified: ${this.structureFile.lastModified}`);
       return this.structureFile;
-    } catch (error: unknown) {
-      this.log.error(`Could not get structure file: ${describeError(error)}`, error);
-      throw new Error(`Could not get structure file: ${describeError(error)}`, { cause: error });
-    }
+    });
   }
 
   /**
    * Enables binary streaming of value and text updates
    */
   async enableUpdates(): Promise<void> {
-    try {
+    await this.operation(`Could not enable updates`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot enable updates');
       this.enableUpdatesRequested = true;
       await this.webSocketConnection.sendUnencryptedTextCommand('jdev/sps/enablebinstatusupdate');
-    } catch (error: unknown) {
-      this.log.error(`Could not enable updates: ${describeError(error)}`, error);
-      throw new Error(`Could not enable updates: ${describeError(error)}`, { cause: error });
-    }
+    });
   }
 
   /**
@@ -302,26 +298,20 @@ class LoxoneClient extends EventEmitter {
    * @param {string} token (optional) token to check, defaults to the currently held token
    */
   async checkToken(token?: string): Promise<void> {
-    try {
+    await this.operation(`Could not check token`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot check token');
       await this.auth.tokenHandler.checkToken(token);
-    } catch (error: unknown) {
-      this.log.error(`Could not check token: ${describeError(error)}`, error);
-      throw new Error(`Could not check token: ${describeError(error)}`, { cause: error });
-    }
+    });
   }
 
   /**
    * Refreshes the token if it is still valid. Acquires a new token if token is not valid any more
    */
   async refreshToken(): Promise<void> {
-    try {
+    await this.operation(`Could not refresh token`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot refresh token');
       await this.auth.tokenHandler.refreshToken();
-    } catch (error: unknown) {
-      this.log.error(`Could not refresh token: ${describeError(error)}`, error);
-      throw new Error(`Could not refresh token: ${describeError(error)}`, { cause: error });
-    }
+    });
   }
 
   /**
@@ -331,16 +321,11 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    */
   async sendTextCommand(command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
-    try {
+    return this.operation(`${command} - Could not send text command`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       const encrypted = !this.isGen2;
       return await this.webSocketConnection.sendCommand(command, encrypted, timeoutOverride);
-    } catch (error: unknown) {
-      this.log.error(`${command} - Could not send text command: ${describeError(error)}`, error);
-      throw new Error(`${command} - Could not send text command: ${describeError(error)}`, {
-        cause: error,
-      });
-    }
+    });
   }
 
   /**
@@ -350,15 +335,10 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<FileMessage>} The file contents as a FileMessage
    */
   async sendFileCommand(filename: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<FileMessage> {
-    try {
+    return this.operation(`${filename} - Could not send file command`, async () => {
       this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
       return await this.webSocketConnection.sendUnencryptedFileCommand(filename, timeoutOverride);
-    } catch (error: unknown) {
-      this.log.error(`${filename} - Could not send file command: ${describeError(error)}`, error);
-      throw new Error(`${filename} - Could not send file command: ${describeError(error)}`, {
-        cause: error,
-      });
-    }
+    });
   }
 
   /**
@@ -372,30 +352,28 @@ class LoxoneClient extends EventEmitter {
    */
   async control(uuid: string | UUID, command: string, timeoutOverride = this.COMMAND_TIMEOUT): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
-    try {
-      this.ensureReadyState('Not connected and authenticated, cannot send command');
-      if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
-        this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
-      }
+    return this.operation(
+      `${controlUuid}/${command} - Could not execute control command`,
+      async () => {
+        this.ensureReadyState('Not connected and authenticated, cannot send command');
+        if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
+          this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
+        }
 
-      const encrypted = !this.isGen2;
-      const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
-      const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeoutOverride);
-      if (response.code !== 200) {
-        const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
-        throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
-      }
-      if (response.value === '0') {
-        throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
-      }
-      return response;
-    } catch (error: unknown) {
-      this.log.error(`${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`, error);
-      if (error instanceof LoxoneControlError) throw error;
-      throw new Error(`${controlUuid}/${command} - Could not execute control command: ${describeError(error)}`, {
-        cause: error,
-      });
-    }
+        const encrypted = !this.isGen2;
+        const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
+        const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeoutOverride);
+        if (response.code !== 200) {
+          const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
+          throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
+        }
+        if (response.value === '0') {
+          throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
+        }
+        return response;
+      },
+      (error) => error instanceof LoxoneControlError,
+    );
   }
 
   /**
@@ -549,7 +527,7 @@ class LoxoneClient extends EventEmitter {
       return;
     }
     // disconnected meanwhile, e.g. by disconnect() or the remote connection dropping
-    if (this._state !== LoxoneClientState.authenticated) {
+    if (!this.stateMachine.is(LoxoneClientState.authenticated)) {
       local.dispose('Disconnected while connecting locally');
       return;
     }
@@ -568,7 +546,7 @@ class LoxoneClient extends EventEmitter {
 
     this.webSocketConnection.on('disconnected', (reason: string) => {
       this.log.warn(`Disconnected: ${reason}`);
-      if (this._state !== LoxoneClientState.error) this.setState(LoxoneClientState.disconnected);
+      if (!this.stateMachine.is(LoxoneClientState.error)) this.setState(LoxoneClientState.disconnected);
     });
     this.webSocketConnection.on('error', (error: Error) => {
       this.log.error(`Connection error: ${error.message}`, error);
@@ -625,24 +603,33 @@ class LoxoneClient extends EventEmitter {
     this.miniserver = await fetchMiniserverInfo(this.baseUrl, this.options.networkAdapter, this.log);
   }
 
-  private ensureReadyState(errorReason: string): void {
-    if (this._state !== LoxoneClientState.ready) {
-      throw new Error(`Client is not in an expected state - ${errorReason}`);
+  /**
+   * Runs a public operation, logging its error and rethrowing it as "<description>: <reason>" with the error as cause
+   * @param {string} description What failed, e.g. "Could not enable updates"
+   * @param {() => Promise<T>} run The operation
+   * @param {(error: unknown) => boolean} [passThrough] (optional) whether to rethrow the error as is
+   * @returns {Promise<T>} the result of the operation
+   */
+  private async operation<T>(description: string, run: () => Promise<T>, passThrough?: (error: unknown) => boolean): Promise<T> {
+    try {
+      return await run();
+    } catch (error: unknown) {
+      this.log.error(`${description}: ${describeError(error)}`, error);
+      if (passThrough?.(error)) throw error;
+      throw new Error(`${description}: ${describeError(error)}`, { cause: error });
     }
   }
 
-  private ensureReadyOrAuthenticatedState(errorReason: string): void {
-    if (this._state !== LoxoneClientState.ready && this._state !== LoxoneClientState.authenticated) {
-      throw new Error(`Client is not in an expected state - ${errorReason}`);
-    }
+  private ensureReadyState(reason: string): void {
+    this.stateMachine.require([LoxoneClientState.ready], reason);
+  }
+
+  private ensureReadyOrAuthenticatedState(reason: string): void {
+    this.stateMachine.require([LoxoneClientState.ready, LoxoneClientState.authenticated], reason);
   }
 
   private setState(state: LoxoneClientState): void {
-    if (this._state !== state) {
-      this._state = state;
-      this.log.info(`State changed to: ${YELLOW}${state}${nf}`);
-      this.emit('stateChanged', state);
-    }
+    this.stateMachine.set(state);
   }
 
   // Typed emitting of events
