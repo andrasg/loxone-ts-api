@@ -121,6 +121,39 @@ void test('disconnect keeps the token when persistence is enabled', async (t) =>
   }
 });
 
+void test('token and tokenValidUntil expose the token in use until it is killed', async (t) => {
+  const miniserver = new FakeMiniserver();
+  const networkAdapter = new FakeNetwork().listen('192.168.1.47:80', miniserver, { local: true });
+  const createFakeClient = () =>
+    new LoxoneClient('192.168.1.47', 'user', 'pass', { logLevel: LogLevel.NONE, autoReconnectEnabled: false, keepAliveEnabled: false, networkAdapter });
+  const client = createFakeClient();
+  assert.equal(client.token, undefined);
+  assert.equal(client.tokenValidUntil, undefined);
+
+  await client.connect();
+  const { token } = client;
+  assert.ok(miniserver.tokens.has(token));
+  // the fake Miniserver issues tokens valid for an hour
+  assert.ok(Math.abs(client.tokenValidUntil.getTime() - (Date.now() + 3600 * 1000)) < 5000);
+
+  // a preserved token authenticates another client
+  await client.disconnect({ killToken: false });
+  assert.equal(client.token, token);
+  assert.ok(miniserver.tokens.has(token));
+  const other = createFakeClient();
+  t.after(async () => other.disconnect({ killToken: false }));
+  await other.connect(token);
+  assert.equal(other.token, token);
+  assert.equal(miniserver.sessions.at(-1).authenticatedWith, 'token');
+
+  // the default without persistence kills the token on the Miniserver and forgets it
+  await client.connect(token);
+  await client.disconnect();
+  assert.equal(miniserver.tokens.has(token), false);
+  assert.equal(client.token, undefined);
+  assert.equal(client.tokenValidUntil, undefined);
+});
+
 void test('killing a token removes it from the store', async (t) => {
   const dir = await tempDir(t);
   mockMiniserver(t, () => response(200, { token: 'jwt', validUntil: validUntil(86400) }));

@@ -208,6 +208,9 @@ class TokenHandler {
         /* ignore any exceptions */
       }
       this.clearScheduledRefresh();
+      this.token = undefined;
+      this.validUntil = undefined;
+      this.validUntilDateUTC = undefined;
       await this.tokenStore?.remove();
       this.log.info(`Token killed`);
     }
