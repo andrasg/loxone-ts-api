@@ -520,10 +520,13 @@ void test('Multi-Factor Authentication over the network, like a recorded Gen.1 l
   assert.equal(new Set(sessionKeys).size, 3);
 
   // killtoken is not answered, the Miniserver closes the websocket
+  const disconnects = [];
+  client.on('disconnected', (reason) => disconnects.push(reason));
   const started = Date.now();
   await client.disconnect(false);
   assert.ok(Date.now() - started < 1000, `disconnected after ${Date.now() - started}ms`);
   assert.equal(client.state, LoxoneClientState.disconnected);
+  assert.deepEqual(disconnects, ['Closed with code 1000, reason: normally closed']);
   assert.equal(miniserver.tokens.size, 0);
   assert.match(miniserver.sessions[2].commands.at(-1), /^jdev\/sys\/killtoken\//);
 });

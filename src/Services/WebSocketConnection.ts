@@ -141,8 +141,10 @@ class WebSocketConnection extends EventEmitter {
   }
 
   cleanupAfterDisconnectOrError(reason: string): void {
+    // "disconnected" is emitted once per websocket, e.g. not again when disconnecting after the Miniserver closed it
+    const wasConnected = this.ws !== undefined;
     this.close(reason);
-    this.emit('disconnected', reason);
+    if (wasConnected) this.emit('disconnected', reason);
   }
 
   /**
