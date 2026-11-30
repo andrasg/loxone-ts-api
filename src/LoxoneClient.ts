@@ -205,7 +205,7 @@ class LoxoneClient extends EventEmitter {
       }
 
       // 7. switch to the local address when connected remotely
-      if (this.options.preferLocal) {
+      if (this.options.preferLocalConnection) {
         this.log.info('Discovering if local connection is available');
         await this.trySwitchToLocal();
         // disconnected meanwhile, reconnecting is up to the disconnect handling
