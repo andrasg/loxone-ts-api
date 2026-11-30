@@ -13,7 +13,7 @@ import LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
 import LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
 import LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
 import { isValidCode } from './LoxoneMfaCodeProvider.js';
-import { classifyAddress, resolveBaseUrl } from './Services/AddressResolver.js';
+import { resolveBaseUrl } from './Services/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
 import TokenStore from './Services/TokenStore.js';
@@ -181,12 +181,12 @@ class LoxoneClient extends EventEmitter {
       for (;;) {
         await this.webSocketConnection.connect(this.baseUrl);
         // the connection sending the login code keeps the waitingForMfaCode state
-        if (otpCode !== undefined) {
-          this.log.info('Connected to send the login code');
-        } else {
+        if (otpCode === undefined) {
           this.log.info('Connected');
           this.setState(LoxoneClientState.connected);
           this.setState(LoxoneClientState.authenticating);
+        } else {
+          this.log.info('Connected to send the login code');
         }
         try {
           await this.auth.authenticate(this.baseUrl, existingToken, otpCode);
@@ -670,12 +670,11 @@ class LoxoneClient extends EventEmitter {
   /**
    * Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (local in
    * jdev/cfg/apiKey), as "local": false is also reported for private addresses reached from another subnet. Otherwise
-   * it is remote via a serial number or when the base URL does not point to a private IP address.
+   * it is remote when the base URL does not point to a private IP address.
    * @returns {Promise<boolean>} true if the connection is remote
    */
   private async isRemoteConnection(): Promise<boolean> {
     if (this.isLocal === true) return false;
-    if (classifyAddress(this.address) === 'mac') return true;
     return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl));
   }
 
