@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import dns from 'node:dns/promises';
 import { test } from 'node:test';
 
-import { cloudDnsLookup, ipFromCloudDnsHostname } from '../dist/Utils/CloudDnsLookup.js';
-import { buildLocalUrl, isLocalUrl } from '../dist/Utils/LocalAddress.js';
+import { cloudDnsLookup } from '../dist/Utils/CloudDnsLookup.js';
+import { buildLocalUrl, ipFromCloudDnsHostname, isLocalUrl } from '../dist/Utils/LocalAddress.js';
 
 const lookupResult = async (lookup, options) =>
   new Promise((resolve, reject) => {
