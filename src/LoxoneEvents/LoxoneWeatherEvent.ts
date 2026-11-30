@@ -54,12 +54,8 @@ class LoxoneWeatherEvent extends LoxoneEvent {
     return this.uuid.data_length + 4 + 4 + this.entries * 68;
   }
 
-  override toPath(): string {
-    return this.uuid.stringValue;
-  }
-
-  override toString(): string {
-    return `LoxoneWeatherEvent: uuid=${this.uuid.stringValue}, lastUpdate=${this.lastUpdate}, entries=${this.entries}`;
+  override valueString(): string {
+    return `lastUpdate=${this.lastUpdate}, entries=${this.entries}`;
   }
 }
 

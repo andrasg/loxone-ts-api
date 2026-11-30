@@ -2,7 +2,8 @@ import LoxoneClient from './LoxoneClient.js';
 
 export default LoxoneClient;
 export { LoxoneClient };
-export type { LoxoneFindResult, LogLevelName } from './LoxoneClient.js';
+export type { LogLevelName } from './LoxoneClient.js';
+export type { LoxoneFindResult } from './Structure/LoxoneStructure.js';
 export type { default as LoxoneClientEvents } from './LoxoneClientEvents.js';
 export type { LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions } from './LoxoneClientOptions.js';
 export { default as LoxoneClientState } from './LoxoneClientState.js';
@@ -21,9 +22,14 @@ export { default as LoxoneTextEvent } from './LoxoneEvents/LoxoneTextEvent.js';
 export { default as LoxoneValueEvent } from './LoxoneEvents/LoxoneValueEvent.js';
 export { default as LoxoneWeatherEvent } from './LoxoneEvents/LoxoneWeatherEvent.js';
 
+export { default as Category } from './Structure/Category.js';
 export { default as Control } from './Structure/Control.js';
+export { default as LoxoneStructure } from './Structure/LoxoneStructure.js';
+export type { ControlDescription } from './Structure/LoxoneStructure.js';
 export { default as Room } from './Structure/Room.js';
 export { default as State } from './Structure/State.js';
+export type { StructureFile, StructureFileCategory, StructureFileControl, StructureFileMsInfo, StructureFileRoom } from './Structure/StructureFile.js';
+export { formatEvent } from './LoxoneEvents/EventFormatter.js';
 
 export { default as FileMessage } from './WebSocketMessages/FileMessage.js';
 export { default as TextMessage } from './WebSocketMessages/TextMessage.js';

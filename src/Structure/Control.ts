@@ -1,21 +1,20 @@
 import type Room from './Room.js';
 import type State from './State.js';
+import type { StructureFileControl } from './StructureFile.js';
 
 class Control {
   uuid: string;
   name: string;
   room: Room;
   parent: Control | undefined;
-  // oxlint-disable-next-line typescript/no-explicit-any
-  structureSection: any;
+  structureSection: StructureFileControl;
   type: string;
   uuidAction: string;
   states: Set<State> = new Set<State>();
   statesByName: Map<string, State> = new Map<string, State>();
   statesByUuid: Map<string, State> = new Map<string, State>();
 
-  // oxlint-disable-next-line typescript/explicit-module-boundary-types typescript/no-explicit-any
-  constructor(uuid: string, structureSection: any, room: Room, parent?: Control) {
+  constructor(uuid: string, structureSection: StructureFileControl, room: Room, parent?: Control) {
     this.uuid = uuid;
     this.structureSection = structureSection;
     this.name = structureSection.name;
@@ -24,6 +23,14 @@ class Control {
 
     this.parent = parent;
     this.room = room;
+  }
+
+  /**
+   * The names of the parent controls and the control, e.g. "Parent/Subcontrol"
+   * @returns {string[]} the names, starting with the outermost parent
+   */
+  get path(): string[] {
+    return this.parent ? [...this.parent.path, this.name] : [this.name];
   }
 
   addState(state: State): void {

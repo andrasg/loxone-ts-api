@@ -1,5 +1,3 @@
-import { GREY, YELLOW } from 'node-ansi-logger';
-
 import UUID from '../WebSocketMessages/UUID.js';
 import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
 
@@ -25,8 +23,8 @@ class LoxoneTextEvent extends LoxoneEnrichableEvent {
     return (Math.floor((4 + this.textLength + this.uuid.data_length + this.uuidIcon.data_length - 1) / 4) + 1) * 4;
   }
 
-  override toString(): string {
-    return `${YELLOW}${this.toPath()}${GREY} = ${YELLOW}${this.text}`;
+  override valueString(): string {
+    return this.text;
   }
 }
 

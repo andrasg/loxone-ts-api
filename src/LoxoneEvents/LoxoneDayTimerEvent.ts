@@ -36,12 +36,8 @@ class LoxoneDayTimerEvent extends LoxoneEvent {
     return this.uuid.data_length + 8 + 4 + this.entries * 24;
   }
 
-  override toPath(): string {
-    return this.uuid.stringValue;
-  }
-
-  override toString(): string {
-    return `LoxoneDayTimerEvent: uuid=${this.uuid.stringValue}, defValue=${this.defValue}, entries=${this.entries}`;
+  override valueString(): string {
+    return `defValue=${this.defValue}, entries=${this.entries}`;
   }
 }
 

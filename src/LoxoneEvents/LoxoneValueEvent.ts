@@ -1,5 +1,3 @@
-import { GREY, YELLOW } from 'node-ansi-logger';
-
 import LoxoneEnrichableEvent from './LoxoneEnrichableEvent.js';
 
 class LoxoneValueEvent extends LoxoneEnrichableEvent {
@@ -16,8 +14,8 @@ class LoxoneValueEvent extends LoxoneEnrichableEvent {
     return 8 + this.uuid.data_length; // should always be 24
   }
 
-  override toString(): string {
-    return `${YELLOW}${this.toPath()}${GREY} = ${YELLOW}${this.value}`;
+  override valueString(): string {
+    return `${this.value}`;
   }
 }
 

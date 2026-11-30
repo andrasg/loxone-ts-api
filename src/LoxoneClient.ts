@@ -9,21 +9,17 @@ import { UnsupportedFirmwareError } from './Errors/UnsupportedFirmwareError.js';
 import type LoxoneClientEvents from './LoxoneClientEvents.js';
 import { type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions } from './LoxoneClientOptions.js';
 import LoxoneClientState from './LoxoneClientState.js';
-import LoxoneDayTimerEvent from './LoxoneEvents/LoxoneDayTimerEvent.js';
-import LoxoneEnrichableEvent from './LoxoneEvents/LoxoneEnrichableEvent.js';
-import type { LoxoneEvent } from './LoxoneEvents/LoxoneEvent.js';
-import LoxoneTextEvent from './LoxoneEvents/LoxoneTextEvent.js';
-import LoxoneValueEvent from './LoxoneEvents/LoxoneValueEvent.js';
-import LoxoneWeatherEvent from './LoxoneEvents/LoxoneWeatherEvent.js';
+import EventDispatcher from './LoxoneEvents/EventDispatcher.js';
 import { isValidCode } from './LoxoneMfaCodeProvider.js';
 import { resolveBaseUrl } from './Network/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
 import TokenStore from './Services/TokenStore.js';
 import WebSocketConnection from './Services/WebSocketConnection.js';
-import Control from './Structure/Control.js';
-import Room from './Structure/Room.js';
-import State from './Structure/State.js';
+import type Control from './Structure/Control.js';
+import LoxoneStructure, { type LoxoneFindResult } from './Structure/LoxoneStructure.js';
+import type Room from './Structure/Room.js';
+import type State from './Structure/State.js';
 import { cloudDnsFetch } from './Utils/CloudDnsLookup.js';
 import { describeError } from './Utils/ErrorFormatter.js';
 import { buildLocalUrl, isLocalUrl } from './Utils/LocalAddress.js';
@@ -35,11 +31,6 @@ import UUID from './WebSocketMessages/UUID.js';
 const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
 export type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
-
-export interface LoxoneFindResult {
-  controls: Control[];
-  states: State[];
-}
 
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
 const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;
@@ -76,14 +67,14 @@ class LoxoneClient extends EventEmitter {
   private baseUrl: URL | undefined;
   private readonly COMMAND_TIMEOUT = 15000;
   private readonly log: AnsiLogger;
-  private readonly uuidWatchlist = new Set<string>();
   private isGen2 = false;
   // "local" and "snr" reported by jdev/cfg/apiKey
   private isLocal: boolean | undefined;
   private serialNr: string | undefined;
   private wiredConnection: WebSocketConnection | undefined;
   private _state: LoxoneClientState = LoxoneClientState.disconnected;
-  private isStructureFileParsed = false;
+  private readonly structure = new LoxoneStructure();
+  private readonly events: EventDispatcher;
   private autoReconnect: AutoReconnect;
   private enableUpdatesRequested = false;
   // aborts a pending login code request on disconnect
@@ -101,17 +92,26 @@ class LoxoneClient extends EventEmitter {
     return this._state;
   }
   /**
-   * A mapping of control UUIDs to Controls
+   * A mapping of control UUIDs to Controls, filled by parseStructureFile()
+   * @returns {Map<string, Control>} the controls
    */
-  public readonly controls = new Map<string, Control>();
+  public get controls(): Map<string, Control> {
+    return this.structure.controls;
+  }
   /**
-   * A mapping of state UUIDs to States
+   * A mapping of state UUIDs to States, filled by parseStructureFile()
+   * @returns {Map<string, State>} the states
    */
-  public readonly states = new Map<string, State>();
+  public get states(): Map<string, State> {
+    return this.structure.states;
+  }
   /**
-   * A mapping of room UUIDs to Rooms
+   * A mapping of room UUIDs to Rooms, filled by parseStructureFile()
+   * @returns {Map<string, Room>} the rooms
    */
-  public readonly rooms = new Map<string, Room>();
+  public get rooms(): Map<string, Room> {
+    return this.structure.rooms;
+  }
 
   /**
    * A wrapper class for communicating with and controlling a Loxone Miniserver
@@ -141,8 +141,7 @@ class LoxoneClient extends EventEmitter {
     this.auth = this.createAuth(this.webSocketConnection);
     this.autoReconnect = new AutoReconnect(this, this.log, options.autoReconnectEnabled);
     this.options = options;
-
-    this.rooms.set(UUID.empty.stringValue, new Room(UUID.empty, '<N/A>'));
+    this.events = new EventDispatcher(this.structure, this.log, options);
   }
 
   /**
@@ -466,7 +465,7 @@ class LoxoneClient extends EventEmitter {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
     try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
-      if (this.isStructureFileParsed && !this.controls.has(controlUuid)) {
+      if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
         this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
       }
 
@@ -498,13 +497,11 @@ class LoxoneClient extends EventEmitter {
    * @throws {Error} If connecting, loading or parsing the structure fails, or the client is busy connecting.
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
-    const query = searchString.toLowerCase();
-    const matchAll = query === '' || query === '*';
     let openedConnection = false;
     const autoReconnectEnabled = this.autoReconnect.autoReconnectEnabled;
 
     try {
-      if (!this.isStructureFileParsed) {
+      if (!this.structure.isLoaded) {
         if (!this.structureFile && this.state !== LoxoneClientState.ready) {
           if (this.autoReconnect.autoReconnectingInProgress || (this.state !== LoxoneClientState.disconnected && this.state !== LoxoneClientState.error)) {
             throw new Error(`Cannot find while client is ${this.state}`);
@@ -518,34 +515,12 @@ class LoxoneClient extends EventEmitter {
         await this.parseStructureFile();
       }
 
-      const fieldsFor = (control: Control): { category: string; room: string; control: string } => {
-        const categoryUuid: unknown = control.structureSection.cat ?? control.parent?.structureSection.cat;
-        const categoryName: unknown = typeof categoryUuid === 'string' ? this.structureFile?.cats?.[categoryUuid]?.name : undefined;
-        return {
-          category: typeof categoryName === 'string' ? categoryName : '',
-          room: control.room.name,
-          control: control.parent ? `${control.parent.name}/${control.name}` : control.name,
-        };
-      };
-      const matches = (fields: string[]): boolean => matchAll || fields.some((field) => field.toLowerCase().includes(query));
-      const controls = [...this.controls.values()].filter((control) => matches(Object.values(fieldsFor(control))));
-      const states = [...this.states.values()].filter((state) => matches([...Object.values(fieldsFor(state.parentControl)), state.name]));
-
+      const { controls, states } = this.structure.find(searchString);
       // Diagnostic output is intentional and independent of the client's log level.
       // oxlint-disable-next-line no-console
       console.table([
-        ...controls.map((control) => ({
-          kind: 'control',
-          uuid: control.uuid,
-          ...fieldsFor(control),
-          state: '',
-        })),
-        ...states.map((state) => ({
-          kind: 'state',
-          uuid: state.uuid.stringValue,
-          ...fieldsFor(state.parentControl),
-          state: state.name,
-        })),
+        ...controls.map((control) => ({ kind: 'control', uuid: control.uuid, ...this.structure.describe(control), state: '' })),
+        ...states.map((state) => ({ kind: 'state', uuid: state.uuid.stringValue, ...this.structure.describe(state.parentControl), state: state.name })),
       ]);
       return { controls, states };
     } catch (error: unknown) {
@@ -573,57 +548,8 @@ class LoxoneClient extends EventEmitter {
     }
 
     this.log.info(`Parsing structure file...`);
-
-    this.log.info(`Processing rooms...`);
-    for (const uuid in this.structureFile.rooms) {
-      const room = this.structureFile.rooms[uuid];
-      this.log.debug(`Found Loxone room with UUID ${uuid}, name ${room.name}`);
-      this.rooms.set(uuid, new Room(UUID.fromString(uuid), room.name));
-    }
-    this.log.info(`Found ${this.rooms.size} rooms in the structure file.`);
-
-    // create a map of potential event UUIDs to room and control names with state names
-    for (const controlUuidString in this.structureFile.controls) {
-      const controlSection = this.structureFile.controls[controlUuidString];
-      if (!controlSection.type || controlSection.type === 'SystemScheme') continue;
-      // lookup room
-      let room;
-      if (controlSection.room) {
-        room = this.rooms.get(controlSection.room);
-      } else {
-        room = this.rooms.get(UUID.empty.stringValue);
-      }
-      if (!room) throw new Error(`Could not find room with UUID ${controlSection.room}`);
-      // create control
-      const control = new Control(controlUuidString, controlSection, room);
-      this.controls.set(controlUuidString, control);
-      for (const stateKey in controlSection.states) {
-        const stateUuidString = controlSection.states[stateKey];
-        const stateUuid = UUID.fromString(stateUuidString);
-        const state = new State(stateUuid, stateKey, control);
-        this.states.set(stateUuidString, state);
-        control.addState(state);
-      }
-      // parse subcontrols, if any
-      if (controlSection.subControls) {
-        for (const subControlUuidString in controlSection.subControls) {
-          const subControlSection = controlSection.subControls[subControlUuidString];
-          const subControl = new Control(subControlUuidString, subControlSection, room, control);
-          this.controls.set(subControlUuidString, subControl);
-          for (const stateKey in subControlSection.states) {
-            const stateUuidString = subControlSection.states[stateKey];
-            const stateUuid = UUID.fromString(stateUuidString);
-            const state = new State(stateUuid, stateKey, subControl);
-            this.states.set(stateUuidString, state);
-            subControl.addState(state);
-          }
-        }
-      }
-    }
-    this.log.info(`Found ${this.controls.size} controls in the structure file.`);
-    this.log.info(`Found ${this.states.size} states in the structure file.`);
-
-    this.isStructureFileParsed = true;
+    this.structure.load(this.structureFile);
+    this.log.info(`Found ${this.rooms.size} rooms, ${this.controls.size} controls and ${this.states.size} states in the structure file.`);
   }
 
   /**
@@ -762,55 +688,12 @@ class LoxoneClient extends EventEmitter {
     this.webSocketConnection.on('text_message', (message) => this.emit('text_message', message));
     this.webSocketConnection.on('file_message', (message) => this.emit('file_message', message));
 
-    this.webSocketConnection.on('event_table_values', (eventTable: LoxoneValueEvent[]) => {
-      this.filterAndLogAndEmitEvents(eventTable);
-    });
-    this.webSocketConnection.on('event_table_text', (eventTable: LoxoneTextEvent[]) => {
-      this.filterAndLogAndEmitEvents(eventTable);
-    });
-    this.webSocketConnection.on('event_table_day_timer', (eventTable: LoxoneDayTimerEvent[]) => {
-      this.filterAndLogAndEmitEvents(eventTable);
-    });
-    this.webSocketConnection.on('event_table_weather', (eventTable: LoxoneWeatherEvent[]) => {
-      this.filterAndLogAndEmitEvents(eventTable);
-    });
+    this.webSocketConnection.on('event_table_values', (events) => this.events.dispatch(events, (event) => this.emit('event_value', event)));
+    this.webSocketConnection.on('event_table_text', (events) => this.events.dispatch(events, (event) => this.emit('event_text', event)));
+    this.webSocketConnection.on('event_table_day_timer', (events) => this.events.dispatch(events, (event) => this.emit('event_daytimer', event)));
+    this.webSocketConnection.on('event_table_weather', (events) => this.events.dispatch(events, (event) => this.emit('event_weather', event)));
 
     this.wiredConnection = this.webSocketConnection;
-  }
-
-  private filterAndLogAndEmitEvents(eventTable: LoxoneEvent[]): void {
-    let filteredEventTable = eventTable;
-    // filter by watchlist
-    if (this.uuidWatchlist.size > 0) {
-      filteredEventTable = eventTable.filter((event) => this.uuidWatchlist.has(event.uuid.stringValue));
-    }
-    filteredEventTable.forEach((event) => {
-      // enrich if we have the data
-      if (this.isStructureFileParsed) {
-        if (event instanceof LoxoneEnrichableEvent) {
-          // oxlint-disable-next-line no-param-reassign
-          event = this.enrichEvent(event);
-        }
-        if (this.options.maintainLatestEvents) {
-          const state = this.states.get(event.uuid.stringValue);
-          if (state) {
-            state.latestEvent = event;
-          }
-        }
-      }
-      if (this.options.messageLogEnabled && (this.options.logAllEvents || this.uuidWatchlist.size > 0)) {
-        this.log.debug(`Loxone event: ${event.toString()}`);
-      }
-      if (event instanceof LoxoneValueEvent) {
-        this.emit('event_value', event);
-      } else if (event instanceof LoxoneTextEvent) {
-        this.emit('event_text', event);
-      } else if (event instanceof LoxoneDayTimerEvent) {
-        this.emit('event_daytimer', event);
-      } else if (event instanceof LoxoneWeatherEvent) {
-        this.emit('event_weather', event);
-      }
-    });
   }
 
   /**
@@ -819,13 +702,7 @@ class LoxoneClient extends EventEmitter {
    * @param {string | string[]} uuid The UUID or array of UUIDs to add
    */
   addUuidToWatchList(uuid: string | string[]): void {
-    const ids = Array.isArray(uuid) ? uuid : [uuid];
-    for (const id of ids) {
-      if (this.isStructureFileParsed && !this.states.has(id)) {
-        this.log.warn(`UUID ${id} is not present in the structure file`);
-      }
-      this.uuidWatchlist.add(id);
-    }
+    this.events.watch(Array.isArray(uuid) ? uuid : [uuid]);
   }
 
   /**
@@ -833,21 +710,7 @@ class LoxoneClient extends EventEmitter {
    * @param {string | string[]} uuid The UUID or array of UUIDs to remove
    */
   removeUuidFromWatchList(uuid: string | string[]): void {
-    const ids = Array.isArray(uuid) ? uuid : [uuid];
-    ids.forEach((id) => this.uuidWatchlist.delete(id));
-  }
-
-  private enrichEvent<T extends LoxoneEnrichableEvent>(event: T): T {
-    if (!this.isStructureFileParsed) return event;
-
-    const state = this.states.get(event.uuid.stringValue);
-    if (!state) return event;
-
-    event.state = state;
-
-    event.isEnriched = true;
-
-    return event;
+    this.events.unwatch(Array.isArray(uuid) ? uuid : [uuid]);
   }
 
   private async checkVersion(): Promise<void> {
@@ -923,6 +786,7 @@ class LoxoneClient extends EventEmitter {
   }
 }
 
+export type { LoxoneFindResult };
 export { LoxoneClient, LoxoneAuthError, LoxoneControlError, UnsupportedFirmwareError };
 export type { LoxoneAuthErrorKind } from './Errors/LoxoneAuthError.js';
 export { consoleMfaCodeProvider, fileMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
