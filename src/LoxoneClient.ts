@@ -10,10 +10,10 @@ import type LoxoneClientEvents from './LoxoneClientEvents.js';
 import { type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions } from './LoxoneClientOptions.js';
 import LoxoneClientState from './LoxoneClientState.js';
 import EventDispatcher from './LoxoneEvents/EventDispatcher.js';
-import { isValidCode } from './LoxoneMfaCodeProvider.js';
 import { resolveBaseUrl } from './Network/AddressResolver.js';
 import Auth from './Services/Auth.js';
 import AutoReconnect from './Services/AutoReconnect.js';
+import MfaLoginFlow, { type LoginCode } from './Services/MfaLoginFlow.js';
 import { fetchMiniserverInfo, type MiniserverInfo } from './Services/MiniserverInfo.js';
 import Session, { type SessionFactory } from './Services/Session.js';
 import TokenStore from './Services/TokenStore.js';
@@ -33,31 +33,6 @@ const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
 export type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
 
-// login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
-const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;
-
-// a login code entered for Multi-Factor Authentication, with the details of the code that was sent
-interface LoginCode {
-  otpCode: string;
-  to?: string;
-  length?: number;
-  codeExpiresAt: Date;
-}
-
-// settles with the promise, or rejects as soon as the signal is aborted
-async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  const aborted = new Promise<never>((_resolve, reject) => {
-    if (signal.aborted) reject(signal.reason);
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-  });
-  return Promise.race([promise, aborted]);
-}
-
-function numberOf(value: unknown): number | undefined {
-  const number = typeof value === 'string' ? Number(value) : value;
-  return typeof number === 'number' && Number.isFinite(number) ? number : undefined;
-}
-
 class LoxoneClient extends EventEmitter {
   private session: Session;
   // creates a session, e.g. for the local connection replacing the remote one
@@ -75,8 +50,7 @@ class LoxoneClient extends EventEmitter {
   private readonly events: EventDispatcher;
   private autoReconnect: AutoReconnect;
   private enableUpdatesRequested = false;
-  // aborts a pending login code request on disconnect
-  private loginCodeAbort: AbortController | undefined;
+  private readonly mfa: MfaLoginFlow;
 
   // oxlint-disable-next-line typescript/no-explicit-any
   public structureFile: any = undefined;
@@ -156,6 +130,7 @@ class LoxoneClient extends EventEmitter {
     this.autoReconnect = new AutoReconnect(async (token) => this.connect(token), this.log, options.autoReconnectEnabled);
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
+    this.mfa = new MfaLoginFlow(options.mfaCodeProvider, this.log, address, username);
   }
 
   /**
@@ -203,7 +178,13 @@ class LoxoneClient extends EventEmitter {
           await this.session.authenticate(existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
-          loginCode = await this.requestLoginCode(error, loginCode);
+          loginCode = await this.mfa.requestCode(error, loginCode, () => {
+            // the Miniserver closes the websocket after the response, the code is sent on a new connection
+            this.autoReconnect.suspend();
+            this.webSocketConnection.close('Multi-Factor Authentication login code required');
+            this.setState(LoxoneClientState.waitingForMfaCode);
+          });
+          this.autoReconnect.resume();
         }
       }
       this.setState(LoxoneClientState.authenticated);
@@ -258,92 +239,6 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Requests the Multi-Factor Authentication login code from the mfaCodeProvider option, if the Miniserver waits for
-   * one. Rethrows the error otherwise, explaining how to supply codes if no mfaCodeProvider is configured.
-   * @param {unknown} error The error of the failed authentication
-   * @param {LoginCode | undefined} previous The previously entered login code
-   * @returns {Promise<LoginCode>} The login code with the details of its request
-   */
-  private async requestLoginCode(error: unknown, previous: LoginCode | undefined): Promise<LoginCode> {
-    const provider = this.options.mfaCodeProvider;
-    if (!(error instanceof LoxoneAuthError)) throw error;
-    const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
-    if (!provider) throw error.kind === 'mfaRequired' ? new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error }) : error;
-
-    // pass the error through if it is not about requesting a login code
-    if (!error.awaitsLoginCode) throw error;
-
-    // the Miniserver closes the websocket after the response, the code is sent on a new connection
-    this.autoReconnect.suspend();
-    this.webSocketConnection.close('Multi-Factor Authentication login code required');
-    this.setState(LoxoneClientState.waitingForMfaCode);
-
-    const otp = error.otp ?? {};
-    // a wrong code (463) only tells the attempts left, the code was sent to the same address with the same length
-    const to = typeof otp.to === 'string' ? otp.to : previous?.to;
-    const length = numberOf(otp.length) ?? previous?.length;
-    const attemptsLeft = numberOf(otp.attemptsLeft);
-    const expiresIn = numberOf(otp.expiresIn);
-    // a wrong code (463) keeps the expiry of the code, the other responses refer to a newly sent code
-    let codeExpiresAt = new Date(Date.now() + DEFAULT_LOGIN_CODE_VALIDITY_MS);
-    if (expiresIn !== undefined) codeExpiresAt = new Date(Date.now() + expiresIn * 1000);
-    else if (error.code === 463 && previous) codeExpiresAt = previous.codeExpiresAt;
-
-    const recipient = to ?? "the user's email address";
-    const reasons: Record<number, string> = {
-      460: `a login code was ${otp.mail === 'alreadySent' ? 'already ' : ''}sent to ${recipient}`,
-      463: `the login code was wrong, ${attemptsLeft ?? 'some'} attempts left`,
-      464: `the login code expired, a new one was sent to ${recipient}`,
-      465: 'the login code was replaced by a newer one, use the latest email',
-    };
-    this.log.info(`Multi-Factor Authentication: ${reasons[error.code ?? 460]}, waiting for the code until ${codeExpiresAt.toLocaleString()}`);
-
-    const disconnect = new AbortController();
-    const expiry = new AbortController();
-    this.loginCodeAbort = disconnect;
-    const expiryTimer = setTimeout(() => {
-      expiry.abort(new Error('Login code expired'));
-    }, codeExpiresAt.getTime() - Date.now());
-    const signal = AbortSignal.any([disconnect.signal, expiry.signal]);
-    try {
-      const code: unknown = await untilAborted(
-        provider({
-          address: this.address,
-          username: this.username,
-          to,
-          length,
-          expiresAt: codeExpiresAt,
-          attemptsLeft,
-          error,
-          signal,
-          log: (message) => this.log.info(message),
-        }),
-        signal,
-      );
-      const otpCode = typeof code === 'string' ? code.trim() : '';
-      if (!isValidCode(otpCode, length)) {
-        throw new LoxoneAuthError(
-          `Multi-Factor Authentication failed: the login code provider returned an invalid code, expected ${length ?? 'only'} digits`,
-          'mfaRequired',
-          error.response,
-        );
-      }
-      this.autoReconnect.resume();
-      return { otpCode, to, length, codeExpiresAt };
-    } catch (providerError: unknown) {
-      if (disconnect.signal.aborted) throw new LoginCodeRequestAborted();
-      if (providerError instanceof LoxoneAuthError) throw providerError;
-      const detail = expiry.signal.aborted
-        ? `no login code was supplied until it expired at ${codeExpiresAt.toLocaleString()}`
-        : `the login code provider failed: ${describeError(providerError)}`;
-      throw new LoxoneAuthError(`Multi-Factor Authentication failed: ${detail}`, 'mfaRequired', error.response, { cause: providerError });
-    } finally {
-      clearTimeout(expiryTimer);
-      this.loginCodeAbort = undefined;
-    }
-  }
-
-  /**
    * Gets the Loxone structure file
    * @returns {Promise<any>} the Loxone LoxAPP3.json file
    */
@@ -383,7 +278,7 @@ class LoxoneClient extends EventEmitter {
     try {
       this.setState(LoxoneClientState.disconnecting);
 
-      this.loginCodeAbort?.abort(new Error('Disconnect initiated'));
+      this.mfa.abort('Disconnect initiated');
       this.autoReconnect.disableAutoReconnect();
 
       // stop token refresh timer
