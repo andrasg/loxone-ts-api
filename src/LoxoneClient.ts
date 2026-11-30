@@ -51,6 +51,14 @@ export class LoxoneControlError extends Error {
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
 const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;
 
+// a login code entered for Multi-Factor Authentication, with the details of the code that was sent
+interface LoginCode {
+  otpCode: string;
+  to?: string;
+  length?: number;
+  codeExpiresAt: Date;
+}
+
 // thrown when disconnect() stops waiting for a login code
 class LoginCodeRequestAborted extends Error {}
 // thrown when the Miniserver firmware is older than the client supports
@@ -176,12 +184,11 @@ class LoxoneClient extends EventEmitter {
 
       // 4. create websocket connection and connect
       // 5. perform auth, repeated on a new connection with a login code if Multi-Factor Authentication requires it
-      let otpCode: string | undefined;
-      let codeExpiresAt: Date | undefined;
+      let loginCode: LoginCode | undefined;
       for (;;) {
         await this.webSocketConnection.connect(this.baseUrl);
         // the connection sending the login code keeps the waitingForMfaCode state
-        if (otpCode === undefined) {
+        if (loginCode === undefined) {
           this.log.info('Connected');
           this.setState(LoxoneClientState.connected);
           this.setState(LoxoneClientState.authenticating);
@@ -189,10 +196,10 @@ class LoxoneClient extends EventEmitter {
           this.log.info('Connected to send the login code');
         }
         try {
-          await this.auth.authenticate(this.baseUrl, existingToken, otpCode);
+          await this.auth.authenticate(this.baseUrl, existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
-          ({ otpCode, codeExpiresAt } = await this.requestLoginCode(error, codeExpiresAt));
+          loginCode = await this.requestLoginCode(error, loginCode);
         }
       }
       this.setState(LoxoneClientState.authenticated);
@@ -250,10 +257,10 @@ class LoxoneClient extends EventEmitter {
    * Requests the Multi-Factor Authentication login code from the mfaCodeProvider option, if the Miniserver waits for
    * one. Rethrows the error otherwise, explaining how to supply codes if no mfaCodeProvider is configured.
    * @param {unknown} error The error of the failed authentication
-   * @param {Date | undefined} previousExpiresAt Expiry of the previously requested code
-   * @returns {Promise<{ otpCode: string; codeExpiresAt: Date }>} The login code and its expiry
+   * @param {LoginCode | undefined} previous The previously entered login code
+   * @returns {Promise<LoginCode>} The login code with the details of its request
    */
-  private async requestLoginCode(error: unknown, previousExpiresAt: Date | undefined): Promise<{ otpCode: string; codeExpiresAt: Date }> {
+  private async requestLoginCode(error: unknown, previous: LoginCode | undefined): Promise<LoginCode> {
     const provider = this.options.mfaCodeProvider;
     if (!(error instanceof LoxoneAuthError)) throw error;
     const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
@@ -268,14 +275,15 @@ class LoxoneClient extends EventEmitter {
     this.setState(LoxoneClientState.waitingForMfaCode);
 
     const otp = error.otp ?? {};
-    const to = typeof otp.to === 'string' ? otp.to : undefined;
-    const length = numberOf(otp.length);
+    // a wrong code (463) only tells the attempts left, the code was sent to the same address with the same length
+    const to = typeof otp.to === 'string' ? otp.to : previous?.to;
+    const length = numberOf(otp.length) ?? previous?.length;
     const attemptsLeft = numberOf(otp.attemptsLeft);
     const expiresIn = numberOf(otp.expiresIn);
     // a wrong code (463) keeps the expiry of the code, the other responses refer to a newly sent code
     let codeExpiresAt = new Date(Date.now() + DEFAULT_LOGIN_CODE_VALIDITY_MS);
     if (expiresIn !== undefined) codeExpiresAt = new Date(Date.now() + expiresIn * 1000);
-    else if (error.code === 463 && previousExpiresAt) codeExpiresAt = previousExpiresAt;
+    else if (error.code === 463 && previous) codeExpiresAt = previous.codeExpiresAt;
 
     const recipient = to ?? "the user's email address";
     const reasons: Record<number, string> = {
@@ -317,7 +325,7 @@ class LoxoneClient extends EventEmitter {
         );
       }
       this.autoReconnect.resume();
-      return { otpCode, codeExpiresAt };
+      return { otpCode, to, length, codeExpiresAt };
     } catch (providerError: unknown) {
       if (disconnect.signal.aborted) throw new LoginCodeRequestAborted();
       if (providerError instanceof LoxoneAuthError) throw providerError;

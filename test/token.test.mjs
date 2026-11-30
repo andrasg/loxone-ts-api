@@ -478,9 +478,11 @@ void test('connect acquires the token with the login code on a new connection', 
   assert.equal(requests[0].username, 'user');
   assert.equal(requests[0].error.code, 460);
   assert.ok(Math.abs(requests[0].expiresAt.getTime() - Date.now() - 600_000) < 5000);
-  // a wrong code keeps the expiry of the code that was sent
+  // a wrong code keeps the expiry, recipient and length of the code that was sent, 463 only tells the attempts left
   assert.equal(requests[1].attemptsLeft, 4);
   assert.equal(requests[1].expiresAt, requests[0].expiresAt);
+  assert.equal(requests[1].to, 'a***@example.com');
+  assert.equal(requests[1].length, 6);
 });
 
 void test('Multi-Factor Authentication over the network, like a recorded Gen.1 login', async (t) => {
