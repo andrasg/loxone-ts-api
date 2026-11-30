@@ -18,6 +18,7 @@
   "types": "dist/LoxoneClient.d.ts",
   "files": [
     "API.md",
+    "EVENTS.md",
     "dist",
     "src",
     "!**/workbench.*"
