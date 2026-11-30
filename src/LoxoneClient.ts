@@ -20,9 +20,10 @@ import Session, { type SessionFactory } from './Services/Session.js';
 import TokenStore from './Services/TokenStore.js';
 import WebSocketConnection from './Services/WebSocketConnection.js';
 import type Control from './Structure/Control.js';
-import LoxoneStructure, { type LoxoneFindResult } from './Structure/LoxoneStructure.js';
+import LoxoneStructure, { type ControlDescription, type LoxoneFindResult } from './Structure/LoxoneStructure.js';
 import type Room from './Structure/Room.js';
 import type State from './Structure/State.js';
+import type { StructureFile } from './Structure/StructureFile.js';
 import { describeError } from './Utils/ErrorFormatter.js';
 import { buildLocalUrl, isLocalUrl } from './Utils/LocalAddress.js';
 import type FileMessage from './WebSocketMessages/FileMessage.js';
@@ -53,8 +54,8 @@ class LoxoneClient extends EventEmitter {
   private enableUpdatesRequested = false;
   private readonly mfa: MfaLoginFlow;
 
-  // oxlint-disable-next-line typescript/no-explicit-any
-  public structureFile: any = undefined;
+  /** The structure file (LoxAPP3.json), set by getStructureFile() or assigned to parse a cached copy */
+  public structureFile: StructureFile | undefined = undefined;
   public readonly options: ResolvedLoxoneClientOptions;
 
   /**
@@ -65,11 +66,18 @@ class LoxoneClient extends EventEmitter {
     return this.stateMachine.current;
   }
   /**
-   * The authentication of the current connection, e.g. auth.tokenHandler.token is the token in use
-   * @returns {Auth} the authentication of the current connection
+   * The token in use, e.g. to persist it elsewhere
+   * @returns {string | undefined} the token, undefined if the client did not acquire one
    */
-  public get auth(): Auth {
-    return this.session.auth;
+  public get token(): string | undefined {
+    return this.session.auth.tokenHandler.token;
+  }
+  /**
+   * The time the token in use expires at
+   * @returns {Date | undefined} the expiry, undefined if the client did not acquire a token
+   */
+  public get tokenValidUntil(): Date | undefined {
+    return this.session.auth.tokenHandler.validUntilDateUTC;
   }
   private get webSocketConnection(): WebSocketConnection {
     return this.session.connection;
@@ -242,15 +250,19 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Gets the Loxone structure file
-   * @returns {Promise<any>} the Loxone LoxAPP3.json file
+   * @returns {Promise<StructureFile>} the Loxone LoxAPP3.json file
    */
-  // oxlint-disable-next-line typescript/no-explicit-any
-  async getStructureFile(): Promise<any> {
+  async getStructureFile(): Promise<StructureFile> {
     return this.operation(`Could not get structure file`, async () => {
       const structureFileMessage = await this.sendFileCommand('data/LoxAPP3.json');
-      this.structureFile = structureFileMessage.data;
-      this.log.info(`Received structure file with last modified: ${this.structureFile.lastModified}`);
-      return this.structureFile;
+      if (typeof structureFileMessage.data !== 'object' || structureFileMessage.data === null || Buffer.isBuffer(structureFileMessage.data)) {
+        throw new Error('The structure file is not JSON');
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- LoxAPP3.json is documented in "Structure File"
+      const structureFile = structureFileMessage.data as StructureFile;
+      this.structureFile = structureFile;
+      this.log.info(`Received structure file with last modified: ${structureFile.lastModified}`);
+      return structureFile;
     });
   }
 
@@ -266,11 +278,13 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Disconnects the client, optionally preserving the token
-   * @param {boolean} preserveToken Whether to preserve the token after disconnecting or not, if omitted, defaults to
-   * true when token persistence is enabled and false otherwise
+   * Disconnects the client, optionally killing (invalidating) the token
+   * @param {object} [options] (optional) disconnect options
+   * @param {boolean} [options.killToken] (optional) whether to kill the token, and remove it from the token store, defaults
+   * to false when token persistence is enabled and true otherwise
    */
-  async disconnect(preserveToken = this.options.tokenPersistenceEnabled): Promise<void> {
+  async disconnect(options: { killToken?: boolean } = {}): Promise<void> {
+    const killToken = options.killToken ?? !this.options.tokenPersistenceEnabled;
     try {
       this.setState(LoxoneClientState.disconnecting);
 
@@ -278,11 +292,11 @@ class LoxoneClient extends EventEmitter {
       this.autoReconnect.disableAutoReconnect();
 
       // stop token refresh timer
-      this.auth.tokenHandler.clearScheduledRefresh();
+      this.session.auth.tokenHandler.clearScheduledRefresh();
 
       // kill (free up) token
-      if (!preserveToken) {
-        await this.auth.tokenHandler.killToken();
+      if (killToken) {
+        await this.session.auth.tokenHandler.killToken();
       }
     } catch (error: unknown) {
       this.log.error(`Error while disconnecting: ${describeError(error)}`, error);
@@ -300,7 +314,7 @@ class LoxoneClient extends EventEmitter {
   async checkToken(token?: string): Promise<void> {
     await this.operation(`Could not check token`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot check token');
-      await this.auth.tokenHandler.checkToken(token);
+      await this.session.auth.tokenHandler.checkToken(token);
     });
   }
 
@@ -310,7 +324,7 @@ class LoxoneClient extends EventEmitter {
   async refreshToken(): Promise<void> {
     await this.operation(`Could not refresh token`, async () => {
       this.ensureReadyState('Not connected and authenticated, cannot refresh token');
-      await this.auth.tokenHandler.refreshToken();
+      await this.session.auth.tokenHandler.refreshToken();
     });
   }
 
@@ -377,7 +391,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Prints and returns controls and states matching a case-insensitive substring.
+   * Returns the controls and states matching a case-insensitive substring.
    * Loads the structure as needed and closes only connections opened by this call.
    * @param {string} searchString Category, room, control or state name; "" and "*" match everything.
    * @returns {Promise<LoxoneFindResult>} Matching objects from the controls and states collections.
@@ -402,14 +416,7 @@ class LoxoneClient extends EventEmitter {
         await this.parseStructureFile();
       }
 
-      const { controls, states } = this.structure.find(searchString);
-      // Diagnostic output is intentional and independent of the client's log level.
-      // oxlint-disable-next-line no-console
-      console.table([
-        ...controls.map((control) => ({ kind: 'control', uuid: control.uuid, ...this.structure.describe(control), state: '' })),
-        ...states.map((state) => ({ kind: 'state', uuid: state.uuid.stringValue, ...this.structure.describe(state.parentControl), state: state.name })),
-      ]);
-      return { controls, states };
+      return this.structure.find(searchString);
     } catch (error: unknown) {
       this.log.error(`Could not find: ${describeError(error)}`, error);
       throw new Error(`Could not find: ${describeError(error)}`, { cause: error });
@@ -425,17 +432,27 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
+   * Describes a control of the parsed structure, e.g. to print the results of find()
+   * @param {Control} control the control to describe
+   * @returns {ControlDescription} the category and room names, and the control path, e.g. "Parent/Subcontrol"
+   */
+  describe(control: Control): ControlDescription {
+    return this.structure.describe(control);
+  }
+
+  /**
    * Parses the structure file and extracts relevant information. After calling this event, emitted event updates will
    * contain enriched information about the room, control, and state names.
    */
   async parseStructureFile(): Promise<void> {
-    if (!this.structureFile) {
+    let structureFile = this.structureFile;
+    if (!structureFile) {
       this.log.warn(`No structure file loaded, trying to get it`);
-      await this.getStructureFile();
+      structureFile = await this.getStructureFile();
     }
 
     this.log.info(`Parsing structure file...`);
-    this.structure.load(this.structureFile);
+    this.structure.load(structureFile);
     this.log.info(`Found ${this.rooms.size} rooms, ${this.controls.size} controls and ${this.states.size} states in the structure file.`);
   }
 
@@ -482,9 +499,8 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<URL | undefined>} the local base URL, undefined if the Miniserver has none
    */
   private async discoverLocalUrl(): Promise<URL | undefined> {
-    await this.getStructureFile();
-    const msInfo = this.structureFile.msInfo;
-    if (typeof msInfo?.localUrl !== 'string' || !msInfo.localUrl) return undefined;
+    const { msInfo } = await this.getStructureFile();
+    if (!msInfo?.localUrl) return undefined;
     return buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.miniserver?.serialNr);
   }
 
