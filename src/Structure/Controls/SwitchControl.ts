@@ -1,4 +1,3 @@
-import LoxoneValueEvent from '../../Events/LoxoneValueEvent.js';
 import Control from '../Control.js';
 import type ControlCommand from '../ControlCommand.js';
 
@@ -14,8 +13,8 @@ class SwitchControl extends Control {
    * @returns {boolean | undefined} undefined until an event is received, or if maintainLatestEvents is disabled
    */
   get active(): boolean | undefined {
-    const event = this.statesByName.get('active')?.latestEvent;
-    return event instanceof LoxoneValueEvent ? event.value !== 0 : undefined;
+    const value = this.latestValue('active');
+    return value === undefined ? undefined : value !== 0;
   }
 
   /**

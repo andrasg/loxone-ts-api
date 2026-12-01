@@ -7,7 +7,7 @@ const subpaths = {
   'loxone-ts-api/events': ['LoxoneEvent', 'LoxoneStateEvent', 'LoxoneValueEvent', 'LoxoneTextEvent', 'LoxoneDayTimerEvent', 'LoxoneWeatherEvent', 'formatEvent'],
   'loxone-ts-api/messages': ['FileMessage', 'TextMessage', 'UUID'],
   'loxone-ts-api/network': ['NodeNetworkAdapter', 'RecordingNetworkAdapter'],
-  'loxone-ts-api/structure': ['Category', 'Control', 'LoxoneStructure', 'Room', 'State', 'SwitchControl', 'ControlCommand'],
+  'loxone-ts-api/structure': ['Category', 'Control', 'LoxoneStructure', 'Room', 'State', 'SwitchControl', 'DimmerControl', 'ControlCommand'],
 };
 
 for (const [specifier, names] of Object.entries(subpaths)) {

@@ -1,3 +1,4 @@
+import LoxoneValueEvent from '../Events/LoxoneValueEvent.js';
 import ControlCommand from './ControlCommand.js';
 import type Room from './Room.js';
 import type State from './State.js';
@@ -38,6 +39,16 @@ class Control {
     this.states.add(state);
     this.statesByName.set(state.name, state);
     this.statesByUuid.set(state.uuid.stringValue, state);
+  }
+
+  /**
+   * The value of the latest event of a state of the control
+   * @param {string} stateName the name of the state, e.g. "active"
+   * @returns {number | undefined} undefined until a value event is received, or if maintainLatestEvents is disabled
+   */
+  protected latestValue(stateName: string): number | undefined {
+    const event = this.statesByName.get(stateName)?.latestEvent;
+    return event instanceof LoxoneValueEvent ? event.value : undefined;
   }
 
   /**

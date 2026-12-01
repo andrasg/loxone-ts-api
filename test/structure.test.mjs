@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ControlCommand, LoxoneStructure, SwitchControl } from '../dist/index.js';
+import { ControlCommand, DimmerControl, LoxoneStructure, SwitchControl } from '../dist/index.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
 const light = '00000003-0000-0000-0000000000000000';
@@ -74,4 +74,17 @@ void test('Switch controls are parsed as SwitchControl, creating on and off comm
   assert.equal(on.uuidAction, `${light}/AI1`);
   assert.equal(on.command, 'on');
   assert.equal(channelSwitch.off().toString(), `${light}/AI1/off`);
+});
+
+void test('Dimmer controls are parsed as DimmerControl, creating on, off and position commands', () => {
+  const structure = new LoxoneStructure();
+  structure.load(file());
+
+  const ceilingDimmer = structure.controls.get(dimmer);
+  assert.ok(ceilingDimmer instanceof DimmerControl);
+  assert.deepEqual(
+    [ceilingDimmer.on(), ceilingDimmer.off(), ceilingDimmer.setPosition(42.5), ceilingDimmer.setPosition(0)].map((command) => command.command),
+    ['on', 'off', '42.5', '0'],
+  );
+  for (const position of [Number.NaN, Number.POSITIVE_INFINITY]) assert.throws(() => ceilingDimmer.setPosition(position), RangeError);
 });

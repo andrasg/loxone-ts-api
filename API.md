@@ -9,7 +9,7 @@ The package root exports everything below except the network adapters. The subpa
 | `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
 | `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
 | `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                                  |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `DimmerControl`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                 |
 | `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
 | `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
 
@@ -100,6 +100,7 @@ classDiagram
     +controls
     +states
     +load(file)
+    +statesWithUuid(uuid)
     +find(searchString)
     +describe(control)
   }
@@ -116,6 +117,15 @@ classDiagram
     +active
     +on()
     +off()
+  }
+  class DimmerControl {
+    +position
+    +min
+    +max
+    +step
+    +on()
+    +off()
+    +setPosition(position)
   }
   class State {
     +uuid
@@ -151,6 +161,7 @@ classDiagram
   LoxoneStructure *-- "*" Control
   Control *-- "*" State
   Control <|-- SwitchControl
+  Control <|-- DimmerControl
   Control ..> ControlCommand : creates
   LoxoneClient ..> ControlCommand : sends via control()
 ```
@@ -344,6 +355,8 @@ Only the fields used by the client are typed in `StructureFile`, the others are 
 
 Parses the Loxone structure file (`LoxAPP3.json`) into `rooms`, `controls` and `states`, downloading it first unless `structureFile` is set. Value and text events received afterwards carry their `State` in `event.state`. Each `State` also remembers the latest event received in `latestEvent` (unless disabled by `clientOptions.maintainLatestEvents`).
 
+Controls can share a state UUID, e.g. the `min`, `max` and `step` of the dimmers of a `LightControllerV2`. `states` and `event.state` then hold the last of these states parsed, `latestEvent` is set on all of them, and `LoxoneStructure.statesWithUuid(uuid)` returns all of them.
+
 ### Parameters
 
 ```ts
@@ -515,11 +528,14 @@ the control and the command, to be sent with `client.control()`. Every control h
 State getters read the latest event of the state, so they are `undefined` until the first event arrives after
 `enableUpdates()`, and always `undefined` if `clientOptions.maintainLatestEvents` is disabled.
 
-| class           | type     | states                                      | commands                                            |
-| --------------- | -------- | ------------------------------------------- | --------------------------------------------------- |
-| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0 | `on()` activates the switch, `off()` deactivates it |
+| class           | type     | states                                                  | commands                                                                                                                         |
+| --------------- | -------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0             | `on()` activates the switch, `off()` deactivates it                                                                              |
+| `DimmerControl` | `Dimmer` | `position`, `min`, `max`, `step`: `number \| undefined` | `on()` restores the last position, `off()` sets 0, `setPosition(position)` sets it, limited to `min` and `max` by the Miniserver |
 
 `Switch` covers virtual input switches, push button blocks and the switched light circuits of a `LightControllerV2`.
+`Dimmer` covers dimmer blocks, and the dimmed light circuits and master brightness of a `LightControllerV2`.
+`setPosition()` throws `RangeError` for `NaN` and infinite positions.
 
 ## Errors
 

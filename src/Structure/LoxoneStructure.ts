@@ -1,6 +1,7 @@
 import UUID from '../WebSocketMessages/UUID.js';
 import Category from './Category.js';
 import Control from './Control.js';
+import DimmerControl from './Controls/DimmerControl.js';
 import SwitchControl from './Controls/SwitchControl.js';
 import Room from './Room.js';
 import State from './State.js';
@@ -22,7 +23,10 @@ interface ControlDescription {
 const NO_ROOM = '<N/A>';
 
 // classes of the control types with typed states and commands, other types are parsed as Control
-const controlClasses: ReadonlyMap<string, typeof Control> = new Map([[SwitchControl.controlType, SwitchControl]]);
+const controlClasses: ReadonlyMap<string, typeof Control> = new Map<string, typeof Control>([
+  [SwitchControl.controlType, SwitchControl],
+  [DimmerControl.controlType, DimmerControl],
+]);
 
 /**
  * The rooms, categories, controls and states of a parsed structure file. The maps are kept when a structure file is
@@ -33,6 +37,8 @@ class LoxoneStructure {
   readonly categories = new Map<string, Category>();
   readonly controls = new Map<string, Control>();
   readonly states = new Map<string, State>();
+  // all states by UUID, controls can share a state, e.g. the min, max and step of the dimmers of a LightControllerV2
+  private readonly sharedStates = new Map<string, State[]>();
   private loaded = false;
 
   constructor() {
@@ -109,11 +115,22 @@ class LoxoneStructure {
     };
   }
 
+  /**
+   * Gets every state with the UUID. Controls can share a state, e.g. the min, max and step of the dimmers of a
+   * LightControllerV2, while states holds the last one parsed
+   * @param {string} uuid the UUID of the state
+   * @returns {State[]} the states, empty if the UUID is unknown
+   */
+  statesWithUuid(uuid: string): State[] {
+    return this.sharedStates.get(uuid) ?? [];
+  }
+
   private clear(): void {
     this.rooms.clear();
     this.categories.clear();
     this.controls.clear();
     this.states.clear();
+    this.sharedStates.clear();
     this.rooms.set(UUID.empty.stringValue, new Room(UUID.empty, NO_ROOM));
     this.loaded = false;
   }
@@ -127,6 +144,7 @@ class LoxoneStructure {
       if (typeof stateUuid !== 'string') continue;
       const state = new State(UUID.fromString(stateUuid), name, control);
       this.states.set(stateUuid, state);
+      this.sharedStates.set(stateUuid, [...this.statesWithUuid(stateUuid), state]);
       control.addState(state);
     }
     for (const [subControlUuid, subControlSection] of Object.entries(section.subControls ?? {})) {

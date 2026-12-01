@@ -54,8 +54,7 @@ class EventDispatcher {
     const logEvents = this.options.messageLogEnabled && (this.options.logAllEvents || this.watchlist.size > 0);
     for (const event of watched) {
       if (this.options.maintainLatestEvents) {
-        const state = this.structure.states.get(event.uuid.stringValue);
-        if (state) state.latestEvent = event;
+        for (const state of this.structure.statesWithUuid(event.uuid.stringValue)) state.latestEvent = event;
       }
       if (logEvents) this.log.debug(`Loxone event: ${formatEvent(event)}`);
       emit(event);
