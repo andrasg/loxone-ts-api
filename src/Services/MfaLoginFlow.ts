@@ -2,8 +2,8 @@ import type { AnsiLogger } from 'node-ansi-logger';
 
 import { LoginCodeRequestAborted } from '../Errors/LoginCodeRequestAborted.js';
 import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
-import { isValidCode, type LoxoneMfaCodeProvider } from '../LoxoneMfaCodeProvider.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
+import { isValidCode, type LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
 const DEFAULT_LOGIN_CODE_VALIDITY_MS = 10 * 60 * 1000;

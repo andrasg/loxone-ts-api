@@ -1,7 +1,7 @@
-import type LoxoneDayTimerEvent from '../LoxoneEvents/LoxoneDayTimerEvent.js';
-import type LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
-import type LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
-import type LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import type LoxoneDayTimerEvent from '../Events/LoxoneDayTimerEvent.js';
+import type LoxoneTextEvent from '../Events/LoxoneTextEvent.js';
+import type LoxoneValueEvent from '../Events/LoxoneValueEvent.js';
+import type LoxoneWeatherEvent from '../Events/LoxoneWeatherEvent.js';
 import type FileMessage from '../WebSocketMessages/FileMessage.js';
 import type ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
 import type TextMessage from '../WebSocketMessages/TextMessage.js';

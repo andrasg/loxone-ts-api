@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { styleText } from 'node:util';
 
-import type { LoxoneAuthError } from './Errors/LoxoneAuthError.js';
+import type { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
 
 /**
  * Details of a Multi-Factor Authentication login code request, passed to a {@link LoxoneMfaCodeProvider}

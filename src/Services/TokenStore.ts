@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import type { AnsiLogger } from 'node-ansi-logger';
 import { NodeStorageManager, type NodeStorage } from 'node-persist-manager';
 
-import type { LoxoneTokenType } from '../LoxoneClientOptions.js';
+import type { LoxoneTokenType } from '../LoxoneClient/LoxoneClientOptions.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
 
 interface PersistedToken {

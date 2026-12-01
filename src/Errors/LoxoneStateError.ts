@@ -1,4 +1,4 @@
-import type LoxoneClientState from '../LoxoneClientState.js';
+import type LoxoneClientState from '../LoxoneClient/LoxoneClientState.js';
 import { LoxoneError } from './LoxoneError.js';
 
 /**

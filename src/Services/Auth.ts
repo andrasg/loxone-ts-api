@@ -2,7 +2,7 @@ import { constants, publicEncrypt } from 'node:crypto';
 
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import type { ResolvedLoxoneClientOptions } from '../LoxoneClientOptions.js';
+import type { ResolvedLoxoneClientOptions } from '../LoxoneClient/LoxoneClientOptions.js';
 import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import type WebSocketConnection from '../Services/WebSocketConnection.js';
 import { cloudDnsFetch } from '../Utils/CloudDnsLookup.js';

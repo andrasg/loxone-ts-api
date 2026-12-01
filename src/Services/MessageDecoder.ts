@@ -1,11 +1,11 @@
 import type { WebSocket } from 'ws';
 
-import LoxoneDayTimerEvent from '../LoxoneEvents/LoxoneDayTimerEvent.js';
-import type { LoxoneEvent, LoxoneEventCtor } from '../LoxoneEvents/LoxoneEvent.js';
-import type { StateResolver } from '../LoxoneEvents/LoxoneStateEvent.js';
-import LoxoneTextEvent from '../LoxoneEvents/LoxoneTextEvent.js';
-import LoxoneValueEvent from '../LoxoneEvents/LoxoneValueEvent.js';
-import LoxoneWeatherEvent from '../LoxoneEvents/LoxoneWeatherEvent.js';
+import LoxoneDayTimerEvent from '../Events/LoxoneDayTimerEvent.js';
+import type { LoxoneEvent, LoxoneEventCtor } from '../Events/LoxoneEvent.js';
+import type { StateResolver } from '../Events/LoxoneStateEvent.js';
+import LoxoneTextEvent from '../Events/LoxoneTextEvent.js';
+import LoxoneValueEvent from '../Events/LoxoneValueEvent.js';
+import LoxoneWeatherEvent from '../Events/LoxoneWeatherEvent.js';
 import { rawDataToString } from '../Utils/RawData.js';
 import MessageType from '../WebSocketMessages/MessageType.js';
 import ParsedHeader from '../WebSocketMessages/ParsedHeader.js';

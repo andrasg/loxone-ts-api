@@ -1,5 +1,172 @@
 # API surface
 
+## Architecture
+
+`LoxoneClient` is the only entry point. Classes marked `internal` are not exported and may change in any release.
+
+```mermaid
+classDiagram
+  direction TB
+  class LoxoneClient {
+    <<EventEmitter>>
+    +state
+    +token
+    +tokenValidUntil
+    +controls
+    +states
+    +rooms
+    +connect(existingToken)
+    +disconnect(options)
+    +enableUpdates()
+    +control(uuid, command)
+    +sendTextCommand(command)
+    +sendFileCommand(filename)
+    +find(searchString)
+    +describe(control)
+    +addUuidToWatchList(uuid)
+    +removeUuidFromWatchList(uuid)
+  }
+  class Session {
+    <<internal>>
+    connect(url)
+    authenticate(existingToken, otpCode)
+    dispose(reason)
+  }
+  class Auth {
+    <<internal>>
+    authenticate(url, existingToken, otpCode)
+    getUserKey()
+  }
+  class TokenHandler {
+    <<internal>>
+    token
+    acquireToken(otpCode)
+    refreshToken()
+    authenticateWithToken(token)
+    authenticateWithPersistedToken()
+    killToken()
+  }
+  class TokenStore {
+    <<internal>>
+    load()
+    save(token, validUntil)
+    remove()
+  }
+  class WebSocketConnection {
+    <<internal>>
+    connect(url)
+    close(reason)
+    sendEncryptedTextCommand(command)
+    enableKeepAlive()
+  }
+  class MessageDecoder {
+    <<internal>>
+    decode(data, isBinary)
+  }
+  class CommandChannel {
+    <<internal>>
+    resolve(control, response)
+    rejectAll(reason)
+  }
+  class EventDispatcher {
+    <<internal>>
+    watch(uuids)
+    unwatch(uuids)
+    dispatch(events, emit)
+  }
+  class LoxoneStructure {
+    +rooms
+    +categories
+    +controls
+    +states
+    +load(file)
+    +find(searchString)
+    +describe(control)
+  }
+  class Control {
+    +uuid
+    +name
+    +type
+    +room
+    +parent
+    +states
+  }
+  class State {
+    +uuid
+    +name
+    +parentControl
+    +latestEvent
+  }
+  class AutoReconnect {
+    <<internal>>
+  }
+  class ClientStateMachine {
+    <<internal>>
+  }
+  class MfaLoginFlow {
+    <<internal>>
+  }
+
+  LoxoneClient *-- Session : new one per connect
+  LoxoneClient *-- EventDispatcher
+  LoxoneClient *-- LoxoneStructure
+  LoxoneClient *-- AutoReconnect
+  LoxoneClient *-- ClientStateMachine
+  LoxoneClient *-- MfaLoginFlow
+  Session *-- WebSocketConnection
+  Session *-- Auth
+  Auth *-- TokenHandler
+  TokenHandler ..> WebSocketConnection : sends commands
+  TokenHandler ..> TokenStore : if persistence is enabled
+  WebSocketConnection *-- MessageDecoder
+  WebSocketConnection *-- CommandChannel
+  EventDispatcher ..> LoxoneStructure
+  EventDispatcher ..> State : sets latestEvent
+  LoxoneStructure *-- "*" Control
+  Control *-- "*" State
+```
+
+Events flow from `WebSocketConnection` through `LoxoneClient` and `EventDispatcher` to the client's events. `MessageDecoder` resolves the `State` of each value and text event from `LoxoneStructure`.
+
+### Events and errors
+
+```mermaid
+classDiagram
+  direction TB
+  class LoxoneEvent {
+    <<abstract>>
+    +uuid
+    +date
+  }
+  class LoxoneStateEvent {
+    <<abstract, internal>>
+    +state
+  }
+  class LoxoneValueEvent {
+    +value
+  }
+  class LoxoneTextEvent {
+    +text
+  }
+  LoxoneEvent <|-- LoxoneStateEvent
+  LoxoneStateEvent <|-- LoxoneValueEvent
+  LoxoneStateEvent <|-- LoxoneTextEvent
+  LoxoneEvent <|-- LoxoneDayTimerEvent
+  LoxoneEvent <|-- LoxoneWeatherEvent
+
+  class LoxoneAuthError {
+    +kind
+  }
+  Error <|-- LoxoneError
+  LoxoneError <|-- LoxoneAuthError
+  LoxoneError <|-- LoxoneStateError
+  LoxoneError <|-- LoxoneTimeoutError
+  LoxoneError <|-- LoxoneControlError
+  LoxoneError <|-- UnsupportedFirmwareError
+```
+
+See [Errors](#errors) for when each error is thrown.
+
 ## `LoxoneClient`
 
 Key entrypoint to the module.

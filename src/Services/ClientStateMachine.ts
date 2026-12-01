@@ -1,7 +1,7 @@
 import { type AnsiLogger, nf, YELLOW } from 'node-ansi-logger';
 
 import { LoxoneStateError } from '../Errors/LoxoneStateError.js';
-import LoxoneClientState from '../LoxoneClientState.js';
+import LoxoneClientState from '../LoxoneClient/LoxoneClientState.js';
 
 /**
  * The state of the client, notifying about changes
