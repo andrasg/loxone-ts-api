@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { AnsiLogger, LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient, LoxoneControlError, LoxoneError, LoxoneStateError, LoxoneTimeoutError, LoxoneClientState } from '../dist/index.js';
+import { ControlCommand, LoxoneClient, LoxoneControlError, LoxoneError, LoxoneStateError, LoxoneTimeoutError, LoxoneClientState } from '../dist/index.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
 import TextMessage from '../dist/WebSocketMessages/TextMessage.js';
 import UUID from '../dist/WebSocketMessages/UUID.js';
@@ -167,7 +167,7 @@ void test('a command timeout rejects with LoxoneTimeoutError as is, other errors
   });
 });
 
-void test('commands created by controls are sent to their uuidAction', async (t) => {
+void test('ControlCommands are sent to the control with the UUID', async (t) => {
   const response = responseFor('200');
   const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand', async () => Promise.resolve(response));
   const client = createClient();
@@ -175,8 +175,8 @@ void test('commands created by controls are sent to their uuidAction', async (t)
   await client.parseStructureFile();
   const fan = client.controls.get(uuid);
 
-  assert.strictEqual(await client.control(fan.off()), response);
-  await client.control(fan.on(), 1234);
+  assert.strictEqual(await client.control(fan.uuidAction, fan.command('off')), response);
+  await client.control(UUID.fromString(uuid), new ControlCommand('on'), 1234);
   assert.deepEqual(
     send.mock.calls.map((call) => call.arguments),
     [

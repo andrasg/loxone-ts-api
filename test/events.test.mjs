@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import { DimmerControl, LoxoneClient, SwitchControl } from '../dist/index.js';
+import { LoxoneClient } from '../dist/index.js';
 import MessageType from '../dist/WebSocketMessages/MessageType.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
@@ -95,39 +95,6 @@ void test('enriched event paths name the control once and subcontrols with their
   receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(1), uuidBytes(brightness), double(50)]));
 
   assert.deepEqual(paths, ['Kitchen/Ceiling/active', 'Kitchen/Ceiling/Dimmer/brightness']);
-});
-
-void test('SwitchControl.active follows the latest value of its active state', async () => {
-  const client = createClient();
-  client.structureFile = {
-    rooms: { [kitchen]: { name: 'Kitchen' } },
-    controls: { [light]: { name: 'Fan', type: 'Switch', uuidAction: light, room: kitchen, states: { active } } },
-  };
-  await client.parseStructureFile();
-  const fan = client.controls.get(light);
-  assert.ok(fan instanceof SwitchControl);
-  assert.equal(fan.active, undefined);
-
-  receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(1)]));
-  assert.equal(fan.active, true);
-
-  receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(0)]));
-  assert.equal(fan.active, false);
-});
-
-void test('DimmerControl reads position from the latest value of its state', async () => {
-  const client = createClient();
-  client.structureFile = {
-    rooms: { [kitchen]: { name: 'Kitchen' } },
-    controls: { [dimmer]: { name: 'Spots', type: 'Dimmer', uuidAction: dimmer, room: kitchen, states: { position: active } } },
-  };
-  await client.parseStructureFile();
-  const spots = client.controls.get(dimmer);
-  assert.ok(spots instanceof DimmerControl);
-  assert.equal(spots.position, undefined);
-
-  receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(40)]));
-  assert.equal(spots.position, 40);
 });
 
 void test('the latest event is kept for every control sharing the state', async () => {
