@@ -264,7 +264,7 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<StructureFile>} the Loxone LoxAPP3.json file
    */
   async getStructureFile(): Promise<StructureFile> {
-    return this.operation(`Could not get structure file`, async () => {
+    try {
       const structureFileMessage = await this.sendFileCommand('data/LoxAPP3.json');
       if (typeof structureFileMessage.data !== 'object' || structureFileMessage.data === null || Buffer.isBuffer(structureFileMessage.data)) {
         throw new Error('The structure file is not JSON');
@@ -274,18 +274,22 @@ class LoxoneClient extends EventEmitter {
       this.structureFile = structureFile;
       this.log.info(`Received structure file with last modified: ${structureFile.lastModified}`);
       return structureFile;
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`Could not get structure file`, error);
+    }
   }
 
   /**
    * Enables binary streaming of value and text updates
    */
   async enableUpdates(): Promise<void> {
-    await this.operation(`Could not enable updates`, async () => {
+    try {
       this.ensureReadyState('Not connected and authenticated, cannot enable updates');
       this.enableUpdatesRequested = true;
       await this.webSocketConnection.sendUnencryptedTextCommand('jdev/sps/enablebinstatusupdate');
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`Could not enable updates`, error);
+    }
   }
 
   /**
@@ -323,20 +327,24 @@ class LoxoneClient extends EventEmitter {
    * @param {string} token (optional) token to check, defaults to the currently held token
    */
   async checkToken(token?: string): Promise<void> {
-    await this.operation(`Could not check token`, async () => {
+    try {
       this.ensureReadyState('Not connected and authenticated, cannot check token');
       await this.session.auth.tokenHandler.checkToken(token);
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`Could not check token`, error);
+    }
   }
 
   /**
    * Refreshes the token if it is still valid. Acquires a new token if token is not valid any more
    */
   async refreshToken(): Promise<void> {
-    await this.operation(`Could not refresh token`, async () => {
+    try {
       this.ensureReadyState('Not connected and authenticated, cannot refresh token');
       await this.session.auth.tokenHandler.refreshToken();
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`Could not refresh token`, error);
+    }
   }
 
   /**
@@ -346,11 +354,13 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    */
   async sendTextCommand(command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
-    return this.operation(`${command} - Could not send text command`, async () => {
+    try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       const encrypted = !this.isGen2;
       return await this.webSocketConnection.sendCommand(command, encrypted, timeoutOverride);
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`${command} - Could not send text command`, error);
+    }
   }
 
   /**
@@ -360,10 +370,12 @@ class LoxoneClient extends EventEmitter {
    * @returns {Promise<FileMessage>} The file contents as a FileMessage
    */
   async sendFileCommand(filename: string, timeoutOverride = this.options.commandTimeout): Promise<FileMessage> {
-    return this.operation(`${filename} - Could not send file command`, async () => {
+    try {
       this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
       return await this.webSocketConnection.sendUnencryptedFileCommand(filename, timeoutOverride);
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`${filename} - Could not send file command`, error);
+    }
   }
 
   /**
@@ -379,7 +391,7 @@ class LoxoneClient extends EventEmitter {
    */
   async control(uuid: string | UUID, command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
-    return this.operation(`${controlUuid}/${command} - Could not execute control command`, async () => {
+    try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
         this.log.warn(`Control UUID '${controlUuid}' is not present in the structure file, control command will likely fail`);
@@ -396,7 +408,9 @@ class LoxoneClient extends EventEmitter {
         throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
       }
       return response;
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError(`${controlUuid}/${command} - Could not execute control command`, error);
+    }
   }
 
   /**
@@ -408,13 +422,15 @@ class LoxoneClient extends EventEmitter {
    * @throws {Error} If downloading or parsing the structure fails; preserves the original cause.
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
-    return this.operation('Could not find', async () => {
+    try {
       if (!this.structure.isLoaded) {
         if (!this.structureFile) this.ensureReadyState('Not connected and authenticated, cannot find');
         await this.parseStructureFile();
       }
       return this.structure.find(searchString);
-    });
+    } catch (error: unknown) {
+      throw this.logAndHandleError('Could not find', error);
+    }
   }
 
   /**
@@ -606,20 +622,16 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Runs a public operation, logging its error. Rethrows a LoxoneError as is, and other errors as
+   * Logs the error of a failed public method and returns the error to rethrow: a LoxoneError as is, other errors as
    * "<description>: <reason>" with the error as cause
    * @param {string} description What failed, e.g. "Could not enable updates"
-   * @param {() => Promise<T>} run The operation
-   * @returns {Promise<T>} the result of the operation
+   * @param {unknown} error The error caught
+   * @returns {Error} the error to throw
    */
-  private async operation<T>(description: string, run: () => Promise<T>): Promise<T> {
-    try {
-      return await run();
-    } catch (error: unknown) {
-      this.log.error(`${description}: ${describeError(error)}`, error);
-      if (error instanceof LoxoneError) throw error;
-      throw new Error(`${description}: ${describeError(error)}`, { cause: error });
-    }
+  private logAndHandleError(description: string, error: unknown): Error {
+    this.log.error(`${description}: ${describeError(error)}`, error);
+    if (error instanceof LoxoneError) return error;
+    return new Error(`${description}: ${describeError(error)}`, { cause: error });
   }
 
   private ensureReadyState(reason: string): void {
