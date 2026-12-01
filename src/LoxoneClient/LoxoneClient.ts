@@ -6,7 +6,6 @@ import { LoginCodeRequestAborted } from '../Errors/LoginCodeRequestAborted.js';
 import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
 import { LoxoneControlError } from '../Errors/LoxoneControlError.js';
 import { LoxoneError } from '../Errors/LoxoneError.js';
-import { LoxoneStateError } from '../Errors/LoxoneStateError.js';
 import { UnsupportedFirmwareError } from '../Errors/UnsupportedFirmwareError.js';
 import EventDispatcher from '../Events/EventDispatcher.js';
 import type LoxoneClientEvents from '../LoxoneClient/LoxoneClientEvents.js';
@@ -402,43 +401,19 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Returns the controls and states matching a case-insensitive substring.
-   * Loads the structure as needed and closes only connections opened by this call.
+   * Parses the structure first if needed, downloading it if structureFile is not set, which requires a ready client.
    * @param {string} searchString Category, room, control or state name; "" and "*" match everything.
    * @returns {Promise<LoxoneFindResult>} Matching objects from the controls and states collections.
-   * @throws {LoxoneStateError} If the structure has to be loaded while the client is connecting or reconnecting, or
-   * the connection opened for it does not get ready.
-   * @throws {LoxoneError} If connecting fails and retrying can't succeed, e.g. LoxoneAuthError or UnsupportedFirmwareError.
-   * @throws {Error} If loading or parsing the structure fails; preserves the original cause.
+   * @throws {LoxoneStateError} If the structure has to be downloaded while the client is not ready.
+   * @throws {Error} If downloading or parsing the structure fails; preserves the original cause.
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
     return this.operation('Could not find', async () => {
       if (!this.structure.isLoaded) {
-        if (this.structureFile || this.state === LoxoneClientState.ready) {
-          await this.parseStructureFile();
-        } else {
-          await this.parseStructureOnce();
-        }
+        if (!this.structureFile) this.ensureReadyState('Not connected and authenticated, cannot find');
+        await this.parseStructureFile();
       }
       return this.structure.find(searchString);
-    });
-  }
-
-  /**
-   * Connects, parses the structure file and disconnects. A one-shot connection must not be retried indefinitely on
-   * failure, auto-reconnect is disabled meanwhile.
-   */
-  private async parseStructureOnce(): Promise<void> {
-    if (this.autoReconnect.autoReconnectingInProgress || !this.stateMachine.is(LoxoneClientState.disconnected, LoxoneClientState.error)) {
-      throw new LoxoneStateError(`Cannot find while client is ${this.state}`, this.state);
-    }
-    await this.autoReconnect.withoutAutoReconnect(async () => {
-      try {
-        await this.connect();
-        this.ensureReadyState('Not connected and authenticated, cannot find');
-        await this.parseStructureFile();
-      } finally {
-        await this.disconnect();
-      }
     });
   }
 

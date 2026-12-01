@@ -444,16 +444,15 @@ The returned arrays contain the original objects from the client's collections.
 
 Use `describe()` to print the results.
 
-The method reuses an already parsed structure or parses a previously loaded one.
-Otherwise it fetches and parses the structure, connecting and authenticating first
-if necessary. A connection opened by `find()` is disconnected afterward, even on
-failure; an existing connection is left open. One-shot connections do not automatically
-retry. Calls made while the client is connecting/reconnecting reject if they need
-a connection. Connection, download and parsing failures are logged and reject the promise.
+The method reuses an already parsed structure or parses a previously loaded `structureFile`.
+Otherwise it downloads and parses the structure, which requires a `ready` client: it
+rejects with `LoxoneStateError` in any other state and never connects by itself.
+Download and parsing failures are logged and reject the promise.
 
 ```ts
 const client = new LoxoneClient(ip, user, pass);
-const { controls } = await client.find('kitchen'); // Connects, parses the structure and disconnects.
+await client.connect();
+const { controls } = await client.find('kitchen'); // Downloads and parses the structure on the first call.
 console.table(controls.map((control) => ({ uuid: control.uuid, ...client.describe(control) })));
 ```
 

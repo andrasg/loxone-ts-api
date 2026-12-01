@@ -42,22 +42,6 @@ class AutoReconnect {
     return this.inProgress;
   }
 
-  /**
-   * Runs an operation with reconnecting disabled, e.g. a one-shot connection that must not be retried, and restores
-   * the setting afterwards
-   * @param {() => Promise<T>} run The operation
-   * @returns {Promise<T>} the result of the operation
-   */
-  async withoutAutoReconnect<T>(run: () => Promise<T>): Promise<T> {
-    const enabled = this.enabled;
-    this.disableAutoReconnect();
-    try {
-      return await run();
-    } finally {
-      this.enabled = enabled;
-    }
-  }
-
   async startAutoReconnect(existingToken?: string): Promise<void> {
     if (this.inProgress) return;
     if (!this.enabled) return;

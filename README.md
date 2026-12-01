@@ -37,10 +37,11 @@ Value and text events received afterwards carry their `State` in `event.state`, 
 ### Finding controls and states
 
 ```ts
-const { controls, states } = await new LoxoneClient(ip, user, pass).find('controlname');
+await client.connect();
+const { controls, states } = await client.find('controlname');
 ```
 
-Returns the controls and states whose category, room, control path or state name match. Use `LoxoneClient.describe()` to print them. See `LoxoneClient.find()` in the API docs.
+Returns the controls and states whose category, room, control path or state name match. Use `LoxoneClient.describe()` to print them. Downloading the structure requires a connected and authenticated client, see `LoxoneClient.find()` in the API docs.
 
 ### Watchlist
 
@@ -230,7 +231,7 @@ This will yield a log output similar to:
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
 - `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
 - `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`.
-- `find()` no longer prints a table, use `describe()` to print its results.
+- `find()` no longer prints a table, use `describe()` to print its results. It no longer connects and disconnects by itself, call `connect()` first unless the structure is already parsed or `structureFile` is set.
 - `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.
 - `LoxoneClientState` is a const object and a string union type instead of an enum. `LoxoneClientState.ready` still works, and states can be compared to strings, e.g. `client.state === 'ready'`.
 - Events are immutable, their fields are `readonly`. Their `state` is resolved when they are received, `isEnriched` is removed, check `event.state` instead. `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`.

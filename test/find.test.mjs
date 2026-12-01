@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { AnsiLogger, LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient } from '../dist/index.js';
+import { LoxoneClient, LoxoneStateError } from '../dist/index.js';
 import LoxoneClientState from '../dist/LoxoneClientState.js';
 import Auth from '../dist/Services/Auth.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
@@ -149,27 +149,22 @@ void test('missing category definitions do not prevent other fields from matchin
   assert.equal((await client.find('lighting')).controls.length, 0);
 });
 
-void test('fresh-client one-liner connects, fetches, authenticates and disconnects', async (t) => {
-  const network = mockNetwork(t);
-  const disconnect = t.mock.method(LoxoneClient.prototype, 'disconnect');
+for (const state of [LoxoneClientState.disconnected, LoxoneClientState.connecting, LoxoneClientState.reconnecting, LoxoneClientState.authenticated]) {
+  void test(`rejects without connecting when the structure must be downloaded while ${state}`, async (t) => {
+    const network = mockNetwork(t);
+    const client = createClient();
+    Reflect.set(Reflect.get(client, 'stateMachine'), '_current', state);
+    const connect = t.mock.method(client, 'connect');
+    const disconnect = t.mock.method(client, 'disconnect');
 
-  const result = await new LoxoneClient('127.0.0.1', 'user', 'pass', {
-    logLevel: LogLevel.NONE,
-  }).find('ceiling');
+    await assert.rejects(client.find('*'), (error) => error instanceof LoxoneStateError && /Not connected and authenticated, cannot find/.test(error.message));
 
-  assert.deepEqual(
-    result.controls.map((control) => control.uuid),
-    [light, dimmer],
-  );
-  assert.equal(network.connect.mock.callCount(), 1);
-  assert.equal(network.authenticate.mock.callCount(), 1);
-  assert.equal(network.fetch.mock.callCount(), 1);
-  assert.equal(network.fetch.mock.calls[0].arguments[0], 'data/LoxAPP3.json');
-  assert.equal(disconnect.mock.callCount(), 1);
-  const client = disconnect.mock.calls[0].this;
-  assert.equal(client.state, LoxoneClientState.disconnected);
-  assert.equal(Reflect.get(client, 'autoReconnect').autoReconnectEnabled, true);
-});
+    assert.equal(connect.mock.callCount(), 0);
+    assert.equal(disconnect.mock.callCount(), 0);
+    assert.equal(network.fetch.mock.callCount(), 0);
+    assert.equal(client.state, state);
+  });
+}
 
 void test('ready clients remain connected and reuse the parsed structure on subsequent finds', async (t) => {
   const network = mockNetwork(t);
@@ -191,84 +186,33 @@ void test('ready clients remain connected and reuse the parsed structure on subs
   assert.equal(client.state, LoxoneClientState.ready);
 });
 
-void test('cached results remain searchable after the one-shot connection closes', async (t) => {
-  const network = mockNetwork(t);
+void test('fetch failure rejects and leaves the connection open', async (t) => {
+  const cause = new Error('Download failed');
+  mockNetwork(t);
   const client = createClient();
+  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+  t.mock.method(client, 'getStructureFile', async () => Promise.reject(cause));
   const disconnect = t.mock.method(client, 'disconnect');
 
-  await client.find('ceiling');
-  await client.find('temperature');
-
-  assert.equal(network.connect.mock.callCount(), 1);
-  assert.equal(network.fetch.mock.callCount(), 1);
-  assert.equal(disconnect.mock.callCount(), 1);
+  await assert.rejects(client.find('*'), (error) => {
+    assert.strictEqual(error.cause, cause);
+    return true;
+  });
+  assert.equal(disconnect.mock.callCount(), 0);
+  assert.equal(client.state, LoxoneClientState.ready);
 });
 
-for (const ready of [false, true]) {
-  void test(`fetch failure rejects and closes only an owned connection (ready=${ready})`, async (t) => {
-    const cause = new Error('Download failed');
-    mockNetwork(t);
-    const client = createClient();
-    if (ready) Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
-    t.mock.method(client, 'getStructureFile', async () => Promise.reject(cause));
-    const disconnect = t.mock.method(client, 'disconnect');
-
-    await assert.rejects(client.find('*'), (error) => {
-      assert.strictEqual(error.cause, cause);
-      return true;
-    });
-    assert.equal(disconnect.mock.callCount(), ready ? 0 : 1);
-    assert.equal(client.state, ready ? LoxoneClientState.ready : LoxoneClientState.disconnected);
-  });
-}
-
-void test('parse failure rejects and disconnects a one-shot connection', async (t) => {
+void test('parse failure rejects and leaves the connection open', async (t) => {
   const data = structureFile();
   data.controls[light].room = 'unknown-room';
   mockNetwork(t, data);
   const client = createClient();
+  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
 
   await assert.rejects(client.find('*'), /Could not find room/);
 
-  assert.equal(client.state, LoxoneClientState.disconnected);
+  assert.equal(client.state, LoxoneClientState.ready);
 });
-
-for (const autoReconnectEnabled of [false, true]) {
-  void test(`connection failure rejects without retry and restores autoReconnect=${autoReconnectEnabled}`, async (t) => {
-    const network = mockNetwork(t);
-    const cause = new Error('Connection refused');
-    network.connect.mock.mockImplementation(async () => Promise.reject(cause));
-    const client = new LoxoneClient('127.0.0.1', 'user', 'pass', {
-      logLevel: LogLevel.NONE,
-      autoReconnectEnabled,
-    });
-
-    await assert.rejects(client.find('*'), /Not connected and authenticated/);
-
-    assert.equal(network.connect.mock.callCount(), 1);
-    assert.equal(network.fetch.mock.callCount(), 0);
-    assert.equal(client.state, LoxoneClientState.disconnected);
-    const reconnect = Reflect.get(client, 'autoReconnect');
-    assert.equal(reconnect.autoReconnectEnabled, autoReconnectEnabled);
-    assert.equal(reconnect.reconnectTimeout, undefined);
-    assert.equal(reconnect.autoReconnectingInProgress, false);
-  });
-}
-
-for (const state of [LoxoneClientState.connecting, LoxoneClientState.reconnecting]) {
-  void test(`does not interfere with a client that is ${state}`, async (t) => {
-    const client = createClient();
-    Reflect.set(Reflect.get(client, 'stateMachine'), '_current', state);
-    const connect = t.mock.method(client, 'connect');
-    const disconnect = t.mock.method(client, 'disconnect');
-
-    await assert.rejects(client.find('*'), /Cannot find while client is/);
-
-    assert.equal(connect.mock.callCount(), 0);
-    assert.equal(disconnect.mock.callCount(), 0);
-    assert.equal(client.state, state);
-  });
-}
 
 void test('disconnect still cleans up if token invalidation fails', async (t) => {
   mockNetwork(t);
@@ -278,26 +222,11 @@ void test('disconnect still cleans up if token invalidation fails', async (t) =>
   const cleanup = t.mock.method(WebSocketConnection.prototype, 'cleanupAfterDisconnectOrError');
   const log = t.mock.method(AnsiLogger.prototype, 'error', () => null);
 
-  await client.find('*');
+  await client.connect();
+  await client.disconnect();
 
   assert.equal(cleanup.mock.callCount(), 1);
   assert.equal(log.mock.callCount(), 1);
   assert.strictEqual(log.mock.calls[0].arguments[1], cause);
   assert.equal(client.state, LoxoneClientState.disconnected);
-});
-
-void test('reusing a one-shot client keeps reconnect handlers wired', async (t) => {
-  mockNetwork(t);
-  const client = createClient();
-  await client.find('*');
-  const reconnect = Reflect.get(client, 'autoReconnect');
-  const startReconnect = t.mock.method(reconnect, 'startAutoReconnect', async () => Promise.resolve());
-  const connection = Reflect.get(client, 'webSocketConnection');
-
-  await client.connect();
-  connection.emit('disconnected', 'test');
-
-  assert.equal(startReconnect.mock.callCount(), 1);
-  assert.equal(reconnect.autoReconnectEnabled, true);
-  await client.disconnect({ killToken: false });
 });
