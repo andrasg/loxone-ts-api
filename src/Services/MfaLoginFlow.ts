@@ -49,22 +49,20 @@ class MfaLoginFlow {
   }
 
   /**
-   * Requests the login code if the Miniserver waits for one. Rethrows the error otherwise, explaining how to supply
-   * codes if no mfaCodeProvider is configured.
-   * @param {unknown} error The error of the failed authentication
+   * Requests the login code the Miniserver waits for from the mfaCodeProvider
+   * @param {LoxoneAuthError} error The error of the failed authentication, awaiting a login code
    * @param {LoginCode | undefined} previous The previously entered login code
    * @param {() => void} onWaiting Called before waiting for the code, e.g. to close the connection the Miniserver closes
    * @returns {Promise<LoginCode>} The login code with the details of its request
+   * @throws {LoxoneAuthError} If no mfaCodeProvider is configured, the code expires or the provider fails
    * @throws {LoginCodeRequestAborted} If abort() was called while waiting for the code
    */
-  async requestCode(error: unknown, previous: LoginCode | undefined, onWaiting: () => void): Promise<LoginCode> {
+  async requestCode(error: LoxoneAuthError, previous: LoginCode | undefined, onWaiting: () => void): Promise<LoginCode> {
     const provider = this.provider;
-    if (!(error instanceof LoxoneAuthError)) throw error;
-    const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
-    if (!provider) throw error.kind === 'mfaRequired' ? new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error }) : error;
-
-    // pass the error through if it is not about requesting a login code
-    if (!error.awaitsLoginCode) throw error;
+    if (!provider) {
+      const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
+      throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
+    }
 
     onWaiting();
 

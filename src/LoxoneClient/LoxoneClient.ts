@@ -192,6 +192,7 @@ class LoxoneClient extends EventEmitter {
           await this.session.authenticate(existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
+          if (!(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
           loginCode = await this.mfa.requestCode(error, loginCode, () => {
             // the Miniserver closes the websocket after the response, the code is sent on a new connection
             this.autoReconnect.suspend();
