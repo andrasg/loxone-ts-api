@@ -120,9 +120,6 @@ classDiagram
   }
   class DimmerControl {
     +position
-    +min
-    +max
-    +step
     +on()
     +off()
     +setPosition(position)
@@ -528,10 +525,10 @@ the control and the command, to be sent with `client.control()`. Every control h
 State getters read the latest event of the state, so they are `undefined` until the first event arrives after
 `enableUpdates()`, and always `undefined` if `clientOptions.maintainLatestEvents` is disabled.
 
-| class           | type     | states                                                  | commands                                                                                                                         |
-| --------------- | -------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0             | `on()` activates the switch, `off()` deactivates it                                                                              |
-| `DimmerControl` | `Dimmer` | `position`, `min`, `max`, `step`: `number \| undefined` | `on()` restores the last position, `off()` sets 0, `setPosition(position)` sets it, limited to `min` and `max` by the Miniserver |
+| class           | type     | states                                      | commands                                                                                                                         |
+| --------------- | -------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0 | `on()` activates the switch, `off()` deactivates it                                                                              |
+| `DimmerControl` | `Dimmer` | `position: number \| undefined`             | `on()` restores the last position, `off()` sets 0, `setPosition(position)` sets it, limited to `min` and `max` by the Miniserver |
 
 `Switch` covers virtual input switches, push button blocks and the switched light circuits of a `LightControllerV2`.
 `Dimmer` covers dimmer blocks, and the dimmed light circuits and master brightness of a `LightControllerV2`.

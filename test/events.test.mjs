@@ -115,24 +115,19 @@ void test('SwitchControl.active follows the latest value of its active state', a
   assert.equal(fan.active, false);
 });
 
-void test('DimmerControl reads position, min, max and step from the latest values of its states', async () => {
-  const [position, min, max, step] = [active, brightness, '00000009-0000-0000-0000000000000000', '0000000a-0000-0000-0000000000000000'];
+void test('DimmerControl reads position from the latest value of its state', async () => {
   const client = createClient();
   client.structureFile = {
     rooms: { [kitchen]: { name: 'Kitchen' } },
-    controls: { [dimmer]: { name: 'Spots', type: 'Dimmer', uuidAction: dimmer, room: kitchen, states: { position, min, max, step } } },
+    controls: { [dimmer]: { name: 'Spots', type: 'Dimmer', uuidAction: dimmer, room: kitchen, states: { position: active } } },
   };
   await client.parseStructureFile();
   const spots = client.controls.get(dimmer);
   assert.ok(spots instanceof DimmerControl);
   assert.equal(spots.position, undefined);
 
-  receiveEventTable(
-    client,
-    MessageType.ETABLE_VALUES,
-    Buffer.concat([uuidBytes(position), double(40), uuidBytes(min), double(0), uuidBytes(max), double(100), uuidBytes(step), double(1)]),
-  );
-  assert.deepEqual([spots.position, spots.min, spots.max, spots.step], [40, 0, 100, 1]);
+  receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(40)]));
+  assert.equal(spots.position, 40);
 });
 
 void test('the latest event is kept for every control sharing the state', async () => {
@@ -148,5 +143,6 @@ void test('the latest event is kept for every control sharing the state', async 
   await client.parseStructureFile();
 
   receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(brightness), double(80)]));
-  assert.deepEqual([client.controls.get(first).max, client.controls.get(second).max], [80, 80]);
+  const latest = [first, second].map((uuid) => client.controls.get(uuid).statesByName.get('max').latestEvent?.value);
+  assert.deepEqual(latest, [80, 80]);
 });

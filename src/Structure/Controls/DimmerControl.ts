@@ -3,41 +3,17 @@ import type ControlCommand from '../ControlCommand.js';
 
 /**
  * A control of type "Dimmer", e.g. a dimmer block, or a dimmed light circuit or the master brightness of a
- * LightControllerV2. The states are undefined until an event is received, or if maintainLatestEvents is disabled
+ * LightControllerV2. The position is undefined until an event is received, or if maintainLatestEvents is disabled
  */
 class DimmerControl extends Control {
   static readonly controlType = 'Dimmer';
 
   /**
-   * The current position of the dimmer, between min and max
+   * The current position of the dimmer
    * @returns {number | undefined} the position
    */
   get position(): number | undefined {
     return this.latestValue('position');
-  }
-
-  /**
-   * The current minimum position
-   * @returns {number | undefined} the minimum
-   */
-  get min(): number | undefined {
-    return this.latestValue('min');
-  }
-
-  /**
-   * The current maximum position
-   * @returns {number | undefined} the maximum
-   */
-  get max(): number | undefined {
-    return this.latestValue('max');
-  }
-
-  /**
-   * The current step of the position
-   * @returns {number | undefined} the step
-   */
-  get step(): number | undefined {
-    return this.latestValue('step');
   }
 
   /**
