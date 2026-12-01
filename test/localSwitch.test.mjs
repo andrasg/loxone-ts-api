@@ -3,8 +3,7 @@ import { test } from 'node:test';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient } from '../dist/index.js';
-import LoxoneClientState from '../dist/LoxoneClientState.js';
+import { LoxoneClient, LoxoneClientState } from '../dist/index.js';
 import { FakeMiniserver, FakeNetwork } from './fakeMiniserver.mjs';
 
 const serialNr = '504F94123456';

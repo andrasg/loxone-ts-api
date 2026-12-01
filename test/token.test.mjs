@@ -9,8 +9,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient, consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError, UnsupportedFirmwareError } from '../dist/index.js';
-import LoxoneClientState from '../dist/LoxoneClientState.js';
+import { LoxoneClient, consoleMfaCodeProvider, fileMfaCodeProvider, LoxoneAuthError, UnsupportedFirmwareError, LoxoneClientState } from '../dist/index.js';
 import Auth from '../dist/Services/Auth.js';
 import TokenStore from '../dist/Services/TokenStore.js';
 import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
