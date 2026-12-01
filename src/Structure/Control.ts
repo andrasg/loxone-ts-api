@@ -46,7 +46,7 @@ class Control {
    * @param {string} stateName the name of the state, e.g. "active"
    * @returns {number | undefined} undefined until a value event is received, or if maintainLatestEvents is disabled
    */
-  protected latestValue(stateName: string): number | undefined {
+  protected latestStateValue(stateName: string): number | undefined {
     const event = this.statesByName.get(stateName)?.latestEvent;
     return event instanceof LoxoneValueEvent ? event.value : undefined;
   }
@@ -57,7 +57,7 @@ class Control {
    * @returns {ControlCommand} the command for the uuidAction of the control
    */
   command(command: string): ControlCommand {
-    return new ControlCommand(this.uuidAction, command);
+    return new ControlCommand(command);
   }
 }
 

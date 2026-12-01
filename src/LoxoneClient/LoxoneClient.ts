@@ -20,7 +20,7 @@ import { fetchMiniserverInfo, type MiniserverInfo } from '../Services/Miniserver
 import Session, { type SessionFactory } from '../Services/Session.js';
 import TokenStore from '../Services/TokenStore.js';
 import WebSocketConnection from '../Services/WebSocketConnection.js';
-import Control from '../Structure/Control.js';
+import type Control from '../Structure/Control.js';
 import ControlCommand from '../Structure/ControlCommand.js';
 import LoxoneStructure, { type ControlDescription, type LoxoneFindResult } from '../Structure/LoxoneStructure.js';
 import type Room from '../Structure/Room.js';
@@ -381,8 +381,8 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Executes a command created by a control, e.g. SwitchControl.on(), or a command on the control identified by the UUID.
-   * @param {string | UUID | ControlCommand} target The command created by a control, or the UUID of the control
-   * @param {string} command The command to execute, omitted for a ControlCommand
+   * @param {string | UUID} target The UUID of the control
+   * @param {string | ControlCommand} controlCommand The command to execute
    * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    * @throws {LoxoneControlError} If the response code is not 200 or its value is the string "0".
@@ -390,22 +390,21 @@ class LoxoneClient extends EventEmitter {
    * @throws {LoxoneTimeoutError} If the Miniserver does not answer in time.
    * @throws {Error} If the transport fails; preserves the original cause.
    */
-  control(command: ControlCommand, timeoutOverride?: number): Promise<TextMessage>;
-  control(uuid: string | UUID, command: string, timeoutOverride?: number): Promise<TextMessage>;
-  async control(target: string | UUID | ControlCommand, commandOrTimeout?: string | number, timeoutOverride?: number): Promise<TextMessage> {
-    if (target instanceof ControlCommand) {
-      return this.control(target.uuidAction, target.command, typeof commandOrTimeout === 'number' ? commandOrTimeout : undefined);
-    }
-    const uuid = target;
-    const command = String(commandOrTimeout);
+  async control(target: string | UUID, controlCommand: string | ControlCommand, timeoutOverride?: number): Promise<TextMessage> {
     const timeout = timeoutOverride ?? this.options.commandTimeout;
     let controlUuid: string;
-    if (uuid instanceof Control) {
-      controlUuid = uuid.uuid;
-    } else if (uuid instanceof UUID) {
-      controlUuid = uuid.stringValue;
+    let commandString: string;
+
+    if (target instanceof UUID) {
+      controlUuid = target.stringValue;
     } else {
-      controlUuid = uuid;
+      controlUuid = target;
+    }
+
+    if (controlCommand instanceof ControlCommand) {
+      commandString = controlCommand.command;
+    } else {
+      commandString = controlCommand;
     }
 
     try {
@@ -415,18 +414,18 @@ class LoxoneClient extends EventEmitter {
       }
 
       const encrypted = !this.isGen2;
-      const fullCommand = `jdev/sps/io/${controlUuid}/${command}`;
+      const fullCommand = `jdev/sps/io/${controlUuid}/${commandString}`;
       const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeout);
       if (response.code !== 200) {
         const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
-        throw new LoxoneControlError(`${controlUuid}/${command} - ${reason} (response.code = ${response.code})`, response);
+        throw new LoxoneControlError(`${controlUuid}/${commandString} - ${reason} (response.code = ${response.code})`, response);
       }
       if (response.value === '0') {
-        throw new LoxoneControlError(`${controlUuid}/${command} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
+        throw new LoxoneControlError(`${controlUuid}/${commandString} - response indicates unsuccessful execution (response.code = 200, response.value = "0")`, response);
       }
       return response;
     } catch (error: unknown) {
-      throw this.logAndHandleError(`${controlUuid}/${command} - Could not execute control command`, error);
+      throw this.logAndHandleError(`${controlUuid}/${commandString} - Could not execute control command`, error);
     }
   }
 

@@ -3,18 +3,16 @@
  */
 class ControlCommand {
   constructor(
-    /** The uuidAction of the control */
-    readonly uuidAction: string,
     /** The command, e.g. "on" */
     readonly command: string,
   ) {}
 
   /**
    * The command as sent to the Miniserver after "jdev/sps/io/"
-   * @returns {string} e.g. "<uuidAction>/on"
+   * @returns {string} e.g. "set/50"
    */
-  toString(): string {
-    return `${this.uuidAction}/${this.command}`;
+  toCommandString(): string {
+    return this.command;
   }
 }
 
