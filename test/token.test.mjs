@@ -503,6 +503,22 @@ void test('scheduled refresh stops on non-retryable errors and retries transient
   assert.equal(send.mock.callCount(), 3);
 });
 
+void test('a scheduled refresh failing after clearScheduledRefresh() does not schedule a retry', async (t) => {
+  const answer = Promise.withResolvers();
+  mockMiniserver(t, () => answer.promise);
+  const handler = authOf(createClient(await tempDir(t), { tokenPersistenceEnabled: false })).tokenHandler;
+  handler.token = 'jwt';
+  handler.validUntilDateUTC = new Date(Date.now() + 86_400_000);
+
+  const refresh = handler.runScheduledRefresh(86_400_000);
+  // e.g. disconnect() while the refresh waits for the Miniserver
+  handler.clearScheduledRefresh();
+  answer.resolve(response(503));
+  await refresh;
+
+  assert.equal(handler.refreshTimer, undefined);
+});
+
 void test('connect reports a mocked MFA response and does not reconnect', async (t) => {
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   t.mock.method(Auth.prototype, 'getPublicKey', async function () {

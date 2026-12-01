@@ -37,6 +37,8 @@ class TokenHandler {
   private refreshRetryMs = 5 * 60 * 1000; // 5 minutes
   private refreshMaxRetries = 5;
   private refreshRetries = 0;
+  // incremented by clearScheduledRefresh(), a refresh already running when it is called must not schedule a retry
+  private refreshCancellations = 0;
   log: AnsiLogger;
   private options: ResolvedLoxoneClientOptions;
   private tokenStore: TokenStore | undefined;
@@ -241,8 +243,13 @@ class TokenHandler {
     }
   }
 
-  // Clear any pending refresh timer
+  // Clear any pending refresh timer and cancel the retries of a refresh already running
   clearScheduledRefresh(): void {
+    this.refreshCancellations++;
+    this.clearRefreshTimer();
+  }
+
+  private clearRefreshTimer(): void {
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = undefined;
@@ -252,7 +259,7 @@ class TokenHandler {
   // Schedule a refresh attempt some time before validUntilDate.
   // If the computed time is already past, attempt immediate refresh.
   private scheduleRefresh(): void {
-    this.clearScheduledRefresh();
+    this.clearRefreshTimer();
 
     if (!this.token || !this.validUntilDateUTC) throw new Error('No token to schedule refresh for');
 
@@ -276,6 +283,7 @@ class TokenHandler {
 
   // Executes the scheduled refresh, retrying with backoff on failure.
   private async runScheduledRefresh(msUntilExpiry: number): Promise<void> {
+    const cancellations = this.refreshCancellations;
     try {
       this.log.info(`Reached scheduled token refresh time`);
       if (msUntilExpiry < 0) {
@@ -286,6 +294,10 @@ class TokenHandler {
         await this.refreshToken();
       }
     } catch (err) {
+      if (cancellations !== this.refreshCancellations) {
+        this.log.debug(`Token refresh failed after it was cancelled, not retrying: ${describeError(err)}`);
+        return;
+      }
       if (err instanceof LoxoneAuthError && !err.retryable) {
         this.log.error(`Token refresh failed, not retrying: ${err.message}`);
         return;
