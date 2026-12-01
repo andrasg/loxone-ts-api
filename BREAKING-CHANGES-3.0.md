@@ -45,7 +45,7 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
 - `find()`:
   - no longer prints a table, use `describe()` to print its results;
   - no longer connects and disconnects by itself. Downloading the structure requires a `ready` client, otherwise it rejects with `LoxoneStateError`. Call `connect()` first unless the structure is already parsed or `structureFile` is set.
-- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for non-retryable authentication errors, and with `UnsupportedFirmwareError`. In 2.3.0 it resolved. Other failures still resolve and are retried in the background.
+- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for non-retryable authentication errors, and with `UnsupportedFirmwareError`. In 2.3.0 it resolved. Other failures still resolve and are retried indefinitely in the background.
 
 ## Client events
 
