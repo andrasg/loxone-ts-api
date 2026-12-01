@@ -16,6 +16,33 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/Errors/index.d.ts",
+      "default": "./dist/Errors/index.js"
+    },
+    "./events": {
+      "types": "./dist/Events/index.d.ts",
+      "default": "./dist/Events/index.js"
+    },
+    "./messages": {
+      "types": "./dist/WebSocketMessages/index.d.ts",
+      "default": "./dist/WebSocketMessages/index.js"
+    },
+    "./network": {
+      "types": "./dist/Network/index.d.ts",
+      "default": "./dist/Network/index.js"
+    },
+    "./structure": {
+      "types": "./dist/Structure/index.d.ts",
+      "default": "./dist/Structure/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "API.md",
     "BREAKING-CHANGES-3.0.md",

@@ -13,17 +13,26 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
   import { LoxoneClient } from 'loxone-ts-api';
   ```
 
-- Deep imports from `loxone-ts-api/dist/...` moved:
+- Deep imports from `loxone-ts-api/dist/...` are no longer possible. The package defines an `exports` map, import from the package root or one of its subpaths instead:
 
-  | 2.3.0                                                                                              | 3.0.0                               |
-  | -------------------------------------------------------------------------------------------------- | ----------------------------------- |
-  | `LoxoneClient.js`, `LoxoneClientEvents.js`, `LoxoneClientOptions.js`, `LoxoneClientState.js`       | `LoxoneClient/`                     |
-  | `LoxoneEvents/`                                                                                    | `Events/`                           |
-  | `LoxoneAuthError.js`                                                                               | `Errors/LoxoneAuthError.js`         |
-  | `LoxoneMfaCodeProvider.js`                                                                         | `Services/LoxoneMfaCodeProvider.js` |
-  | `Services/NetworkAdapter.js`, `Services/AddressResolver.js`, `Services/RecordingNetworkAdapter.js` | `Network/`                          |
+  | 2.3.0                                                                                        | 3.0.0                     |
+  | -------------------------------------------------------------------------------------------- | ------------------------- |
+  | `LoxoneClient.js`, `LoxoneClientEvents.js`, `LoxoneClientOptions.js`, `LoxoneClientState.js` | `loxone-ts-api`           |
+  | `LoxoneMfaCodeProvider.js`                                                                   | `loxone-ts-api`           |
+  | `LoxoneAuthError.js`                                                                         | `loxone-ts-api/errors`    |
+  | `LoxoneEvents/...`                                                                           | `loxone-ts-api/events`    |
+  | `Structure/...`                                                                              | `loxone-ts-api/structure` |
+  | `WebSocketMessages/...`                                                                      | `loxone-ts-api/messages`  |
+  | `Services/NetworkAdapter.js`, `Services/RecordingNetworkAdapter.js`                          | `loxone-ts-api/network`   |
 
-  Prefer importing from the package root, which now exports the errors, events, structure classes and message types.
+  The other files, e.g. `Services/AddressResolver.js`, are internal. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler`.
+
+  ```ts
+  // 2.3.0
+  import LoxoneValueEvent from 'loxone-ts-api/dist/LoxoneEvents/LoxoneValueEvent.js';
+  // 3.0.0
+  import { LoxoneValueEvent } from 'loxone-ts-api/events';
+  ```
 
 - `LoxoneEnrichableEvent` is renamed to `LoxoneStateEvent`.
 

@@ -1,5 +1,25 @@
 # API surface
 
+## Imports
+
+The package root exports everything below except the network adapters. The subpaths group the exports by area:
+
+| Import from               | Exports                                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
+| `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
+| `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `State`, `Room`, `Category`, and the structure file types                                                                     |
+| `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
+| `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
+
+Other files in `dist` can't be imported. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler` in `tsconfig.json`.
+
+```ts
+import { LoxoneClient } from 'loxone-ts-api';
+import { type LoxoneEvent, LoxoneValueEvent } from 'loxone-ts-api/events';
+```
+
 ## Architecture
 
 `LoxoneClient` is the only entry point. Classes marked `internal` are not exported and may change in any release.
