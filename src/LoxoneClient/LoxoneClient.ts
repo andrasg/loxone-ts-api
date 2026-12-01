@@ -20,7 +20,7 @@ import { fetchMiniserverInfo, type MiniserverInfo } from '../Services/Miniserver
 import Session, { type SessionFactory } from '../Services/Session.js';
 import TokenStore from '../Services/TokenStore.js';
 import WebSocketConnection from '../Services/WebSocketConnection.js';
-import type Control from '../Structure/Control.js';
+import Control from '../Structure/Control.js';
 import LoxoneStructure, { type ControlDescription, type LoxoneFindResult } from '../Structure/LoxoneStructure.js';
 import type Room from '../Structure/Room.js';
 import type State from '../Structure/State.js';
@@ -380,7 +380,7 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Executes a command on the control identified by the UUID.
-   * @param {string | UUID} uuid The UUID of the control
+   * @param {string | UUID | Control} uuid The UUID of the control or the Control itself
    * @param {string} command The command to execute
    * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
@@ -390,7 +390,15 @@ class LoxoneClient extends EventEmitter {
    * @throws {Error} If the transport fails; preserves the original cause.
    */
   async control(uuid: string | UUID, command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
-    const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
+    let controlUuid: string;
+    if (uuid instanceof Control) {
+      controlUuid = uuid.uuid;
+    } else if (uuid instanceof UUID) {
+      controlUuid = uuid.stringValue;
+    } else {
+      controlUuid = uuid;
+    }
+
     try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
       if (this.structure.isLoaded && !this.controls.has(controlUuid)) {
