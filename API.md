@@ -260,7 +260,7 @@ Initiates the connection to the Loxone Miniserver, negotiates session keys and e
 Goes through the following sequence
 
 1. Wire up events so LoxoneClient starts emitting connection and Loxone related events
-1. Checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 sets the state to `error` without reconnecting automatically
+1. Checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 sets the state to `error` and rejects without reconnecting automatically
 1. Connects the WebSocket connection
 1. Performs key exchange and authentication, and schedules automatic token refresh
 1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`)
@@ -269,7 +269,7 @@ Goes through the following sequence
 ### Parameters
 
 ```ts
-async connect(existingToken: string = "")
+async connect(existingToken?: string): Promise<void>
 ```
 
 | parameter     | description                                                                                                                                              |
@@ -313,12 +313,12 @@ Only the fields used by the client are typed in `StructureFile`, the others are 
 
 ## `LoxoneClient.parseStructureFile()`
 
-Parses the Loxone structure file (`LoxAPP3.json`). After calling this method, event updates will contain enriched information about the room, control and states. Each `State` of all `Control`s will also start remembering the latest event received (unless disabled by `clientOptions.maintainLatestEvents`)
+Parses the Loxone structure file (`LoxAPP3.json`) into `rooms`, `controls` and `states`, downloading it first unless `structureFile` is set. Value and text events received afterwards carry their `State` in `event.state`. Each `State` also remembers the latest event received in `latestEvent` (unless disabled by `clientOptions.maintainLatestEvents`).
 
 ### Parameters
 
 ```ts
-async parseStructureFile()
+async parseStructureFile(): Promise<void>
 ```
 
 ## `LoxoneClient.enableUpdates()`
@@ -328,12 +328,12 @@ Enables the streaming of binary event updates.
 ### Parameters
 
 ```ts
-async enableUpdates()
+async enableUpdates(): Promise<void>
 ```
 
 ## `LoxoneClient.sendTextCommand()`
 
-Sends a text command to the Miniserver and waits for the response till timeout (default: 5s, overridable). Automatically applies Command Encryption as needed.
+Sends a text command to the Miniserver and waits for the response until `clientOptions.commandTimeout`, unless overridden. Automatically applies Command Encryption as needed.
 
 ### Parameters
 
@@ -352,7 +352,7 @@ async sendTextCommand(command: string, timeoutOverride = clientOptions.commandTi
 
 ## `LoxoneClient.sendFileCommand()`
 
-Retrieves a file from the Miniserver and waits for the response till timeout (default: 5s, overridable).
+Retrieves a file from the Miniserver and waits for the response until `clientOptions.commandTimeout`, unless overridden.
 
 ### Parameters
 
@@ -371,7 +371,7 @@ async sendFileCommand(filename: string, timeoutOverride = clientOptions.commandT
 
 ## `LoxoneClient.control()`
 
-Executes a command on a Loxone control identified by its UUID and waits for the response till timeout (default: 15s, overridable).
+Executes a command on a Loxone control identified by its UUID and waits for the response until `clientOptions.commandTimeout`, unless overridden.
 
 See the Loxone [structure file](https://www.loxone.com/wp-content/uploads/datasheets/StructureFile.pdf) for documentation on possible commands.
 
@@ -482,26 +482,26 @@ other failures are rejected with an `Error` whose message describes the operatio
 
 ## `LoxoneClient.setLogLevel()`
 
-Sets the log level. By default it is set to INFO.
+Sets the log level. Defaults to `clientOptions.logLevel`, the level of `clientOptions.logger`, or `LogLevel.INFO`.
 
 ### Parameters
 
 ```ts
-setLogLevel(level: LogLevel)
+setLogLevel(level: LogLevel | LogLevelName): void
 ```
 
-| parameter | description                                                    |
-| --------- | -------------------------------------------------------------- |
-| level     | Loglevel to set logging to. Uses the `node-ansi-logger` module |
+| parameter | description                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------- |
+| level     | a `LogLevel` of the `node-ansi-logger` module, or its name, e.g. `'debug'` (case-insensitive) |
 
 ## `LoxoneClient.addUuidToWatchList()`
 
-Adds UUIDs to the watch list. Value and text update events will only be emitted for these UUIDs. If the watchlist is empty, all events will be emitted.
+Adds UUIDs to the watch list. Value, text, day timer and weather events will only be emitted for these UUIDs. If the watchlist is empty, all events will be emitted.
 
 ### Parameters
 
 ```ts
-addUuidToWatchList(uuid: string | string[])
+addUuidToWatchList(uuid: string | string[]): void
 ```
 
 | parameter | description                                             |
@@ -515,7 +515,7 @@ Removes UUIDs from the watch list.
 ### Parameters
 
 ```ts
-removeUuidFromWatchList(uuid: string | string[])
+removeUuidFromWatchList(uuid: string | string[]): void
 ```
 
 | parameter | description                                                  |
@@ -529,7 +529,7 @@ Checks whether the token is still valid.
 ### Parameters
 
 ```ts
-async checkToken(token: string = "")
+async checkToken(token?: string): Promise<void>
 ```
 
 | parameter | description                                                                   |
@@ -543,5 +543,5 @@ Refreshes the active token if it is still valid. If not, attempts to acquire a n
 ### Parameters
 
 ```ts
-async refreshToken()
+async refreshToken(): Promise<void>
 ```

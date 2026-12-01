@@ -32,7 +32,7 @@ Tested on Gen.1 and Gen.2 Miniservers, including support for Remote Connect.
 ### Structure file parsing
 
 After calling `LoxoneClient.parseStructureFile()`, the client will read the `LoxAPP3.json` and parse all rooms, their available controls and states associated. These can be read on the client object through the `rooms`, `controls` and `states` collections.
-It will also start enriching the received events with the associates `State` object that contains details about the state, its associated control and the room the control is in.
+Value and text events received afterwards carry their `State` in `event.state`, with details about the state, its control and the room the control is in.
 
 ### Finding controls and states
 
@@ -40,12 +40,11 @@ It will also start enriching the received events with the associates `State` obj
 const { controls, states } = await new LoxoneClient(ip, user, pass).find('controlname');
 ```
 
-Prints a table of matching controls and states with their UUIDs, category, room, control
-path and state name, and returns the matching objects. See `LoxoneClient.find()` in the API docs.
+Returns the controls and states whose category, room, control path or state name match. Use `LoxoneClient.describe()` to print them. See `LoxoneClient.find()` in the API docs.
 
 ### Watchlist
 
-By default the client will emit all events received via websocket. You can add status UUIDs to the watchlist by calling `LoxoneClient.addUuidToWatchList(uuid)`. Upon adding items to the watchlist, the client will only log and emit events received for statuses associated with the watched UUIDs.
+By default the client will emit all events received via websocket. You can add state UUIDs to the watchlist by calling `LoxoneClient.addUuidToWatchList(uuid)`. Upon adding items to the watchlist, the client will only log and emit events received for the watched UUIDs, including day timer and weather events.
 
 ### Local connection
 
@@ -227,7 +226,7 @@ This will yield a log output similar to:
 
 ## Upgrading to 3.0
 
-- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
+- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `LoxoneClient.js` to `LoxoneClient/LoxoneClient.js`, `LoxoneEvents/` to `Events/`, `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
 - `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
 - `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`.

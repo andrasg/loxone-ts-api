@@ -39,40 +39,7 @@ Fires when a WebSocket error is encountered.
 Fires when the Miniserver rejects authentication. See [Authentication errors](README.md#authentication-errors).
 
 ```ts
-  header: (header: ParsedHeader) => void;
-```
-
-Fires when a header message is received.
-
-```ts
-  keepalive: (header: ParsedHeader) => void;
-```
-
-Fires when a keepalive message is received.
-
-```ts
-  textMessage: (text: TextMessage) => void;
-```
-
-Fires when a text message is received on the WebSocket channel.
-
-```ts
-  fileMessage: (file: FileMessage) => void;
-```
-
-Fires when a file message is received on the WebSocket channel.
-
-```ts
-  valueEvents: (eventTable: LoxoneValueEvent[]) => void;
-  textEvents: (eventTable: LoxoneTextEvent[]) => void;
-  dayTimerEvents: (eventTable: LoxoneDayTimerEvent[]) => void;
-  weatherEvents: (eventTable: LoxoneWeatherEvent[]) => void;
-```
-
-Fires when an event update message is received on the WebSocket channel. EventTables can contain multiple update events of the same kind.
-
-```ts
-  stateChanged: (newState: string) => void;
+  stateChanged: (newState: LoxoneClientState) => void;
 ```
 
 Fires when the `LoxoneClient` changes its state. Possible states are:
@@ -91,6 +58,10 @@ Fires when the `LoxoneClient` changes its state. Possible states are:
 ```ts
   valueEvent: (event: LoxoneValueEvent) => void;
   textEvent: (event: LoxoneTextEvent) => void;
+  dayTimerEvent: (event: LoxoneDayTimerEvent) => void;
+  weatherEvent: (event: LoxoneWeatherEvent) => void;
 ```
 
-Fires when Loxone value or text update events are received. Events can be filtered using the watchlist functionality (`addUuidToWatchList()` and `removeUuidFromWatchList()`). If the watchlist contains any items, events `valueEvent` and `textEvent` events are only emitted for the UUIDs that are on the watchlist. If the watchlist is empty, events are emitted for all value and text updates.
+Fires for each update event received after `enableUpdates()`, one event per updated state. Value and text events carry the `State` they belong to in `event.state` once the structure is parsed, see `parseStructureFile()`.
+
+Events can be filtered using the watchlist (`addUuidToWatchList()` and `removeUuidFromWatchList()`). If the watchlist contains any UUIDs, all four events are only emitted for those UUIDs. If the watchlist is empty, they are emitted for all updates.

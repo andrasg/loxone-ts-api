@@ -366,7 +366,9 @@ class LoxoneClient extends EventEmitter {
    * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<TextMessage>} The response from the Loxone Miniserver
    * @throws {LoxoneControlError} If the response code is not 200 or its value is the string "0".
-   * @throws {Error} If the client is not ready or the transport fails; preserves the original cause.
+   * @throws {LoxoneStateError} If the client is not ready.
+   * @throws {LoxoneTimeoutError} If the Miniserver does not answer in time.
+   * @throws {Error} If the transport fails; preserves the original cause.
    */
   async control(uuid: string | UUID, command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
     const controlUuid = uuid instanceof UUID ? uuid.stringValue : uuid;
@@ -395,7 +397,10 @@ class LoxoneClient extends EventEmitter {
    * Loads the structure as needed and closes only connections opened by this call.
    * @param {string} searchString Category, room, control or state name; "" and "*" match everything.
    * @returns {Promise<LoxoneFindResult>} Matching objects from the controls and states collections.
-   * @throws {Error} If connecting, loading or parsing the structure fails, or the client is busy connecting.
+   * @throws {LoxoneStateError} If the structure has to be loaded while the client is connecting or reconnecting, or
+   * the connection opened for it does not get ready.
+   * @throws {LoxoneError} If connecting fails and retrying can't succeed, e.g. LoxoneAuthError or UnsupportedFirmwareError.
+   * @throws {Error} If loading or parsing the structure fails; preserves the original cause.
    */
   async find(searchString: string): Promise<LoxoneFindResult> {
     return this.operation('Could not find', async () => {
@@ -439,8 +444,8 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Parses the structure file and extracts relevant information. After calling this event, emitted event updates will
-   * contain enriched information about the room, control, and state names.
+   * Parses the structure file into rooms, controls and states, downloading it first unless structureFile is set.
+   * Value and text events received afterwards carry their State in event.state.
    */
   async parseStructureFile(): Promise<void> {
     let structureFile = this.structureFile;
@@ -596,7 +601,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Adds one or more UUIDs to the watch list. Value and text events will only be emitted for these UUIDs.
+   * Adds one or more UUIDs to the watch list. Value, text, day timer and weather events will only be emitted for these UUIDs.
    * If the watchlist is empty, all events will be emitted.
    * @param {string | string[]} uuid The UUID or array of UUIDs to add
    */
