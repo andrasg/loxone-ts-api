@@ -1,5 +1,7 @@
 export { default as Category } from './Category.js';
 export { default as Control } from './Control.js';
+export type { ControlCommandSender } from './Control.js';
+export { default as SwitchControl } from './Controls/SwitchControl.js';
 export { default as LoxoneStructure } from './LoxoneStructure.js';
 export type { ControlDescription, LoxoneFindResult } from './LoxoneStructure.js';
 export { default as Room } from './Room.js';

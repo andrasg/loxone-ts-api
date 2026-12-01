@@ -166,3 +166,14 @@ void test('a command timeout rejects with LoxoneTimeoutError as is, other errors
     return true;
   });
 });
+
+void test('SwitchControl commands are sent through the client that parsed the structure', async (t) => {
+  const response = responseFor('200');
+  const send = t.mock.method(WebSocketConnection.prototype, 'sendCommand', async () => Promise.resolve(response));
+  const client = createClient();
+  client.structureFile = { controls: { [uuid]: { name: 'Fan', type: 'Switch', uuidAction: uuid } } };
+  await client.parseStructureFile();
+
+  assert.strictEqual(await client.controls.get(uuid).off(), response);
+  assert.deepEqual(send.mock.calls[0].arguments, [`jdev/sps/io/${uuid}/off`, true, 15000]);
+});

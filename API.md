@@ -9,7 +9,7 @@ The package root exports everything below except the network adapters. The subpa
 | `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
 | `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
 | `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `State`, `Room`, `Category`, and the structure file types                                                                     |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `State`, `Room`, `Category`, and the structure file types                                                    |
 | `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
 | `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
 
@@ -110,6 +110,12 @@ classDiagram
     +room
     +parent
     +states
+    +sendCommand(command)
+  }
+  class SwitchControl {
+    +active
+    +on()
+    +off()
   }
   class State {
     +uuid
@@ -144,6 +150,8 @@ classDiagram
   EventDispatcher ..> State : sets latestEvent
   LoxoneStructure *-- "*" Control
   Control *-- "*" State
+  Control <|-- SwitchControl
+  Control ..> LoxoneClient : sends commands via control()
 ```
 
 Events flow from `WebSocketConnection` through `LoxoneClient` and `EventDispatcher` to the client's events. `MessageDecoder` resolves the `State` of each value and text event from `LoxoneStructure`.
@@ -484,6 +492,31 @@ describe(control: Control): ControlDescription
 ```
 
 Returns the category and room names of a control of the parsed structure, and its path, e.g. `"Parent/Subcontrol"`.
+
+## Typed controls
+
+Parsing the structure creates a subclass of `Control` for the control types below, with getters for their states and
+methods for their commands. Controls of other types are plain `Control`s. Narrow a control with `instanceof`:
+
+```ts
+import { SwitchControl } from 'loxone-ts-api/structure';
+
+const control = client.controls.get(uuid);
+if (control instanceof SwitchControl && !control.active) await control.on();
+```
+
+Every control has `sendCommand(command)`, which sends any command of the Loxone Structure File documentation to the
+control's `uuidAction` through `client.control()`, with the same errors. It rejects with `LoxoneError` if the control
+was not parsed by a client, e.g. by a `LoxoneStructure` created without a command sender.
+
+State getters read the latest event of the state, so they are `undefined` until the first event arrives after
+`enableUpdates()`, and always `undefined` if `clientOptions.maintainLatestEvents` is disabled.
+
+| class           | type     | states                                      | commands                                            |
+| --------------- | -------- | ------------------------------------------- | --------------------------------------------------- |
+| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0 | `on()` activates the switch, `off()` deactivates it |
+
+`Switch` covers virtual input switches, push button blocks and the switched light circuits of a `LightControllerV2`.
 
 ## Errors
 

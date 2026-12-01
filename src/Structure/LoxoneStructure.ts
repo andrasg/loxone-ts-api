@@ -1,6 +1,7 @@
 import UUID from '../WebSocketMessages/UUID.js';
 import Category from './Category.js';
-import Control from './Control.js';
+import Control, { type ControlCommandSender } from './Control.js';
+import SwitchControl from './Controls/SwitchControl.js';
 import Room from './Room.js';
 import State from './State.js';
 import type { StructureFile, StructureFileControl } from './StructureFile.js';
@@ -20,6 +21,9 @@ interface ControlDescription {
 // name of the room of controls without a room
 const NO_ROOM = '<N/A>';
 
+// classes of the control types with typed states and commands, other types are parsed as Control
+const controlClasses: ReadonlyMap<string, typeof Control> = new Map([[SwitchControl.controlType, SwitchControl]]);
+
 /**
  * The rooms, categories, controls and states of a parsed structure file. The maps are kept when a structure file is
  * loaded again, they are cleared and refilled.
@@ -31,7 +35,11 @@ class LoxoneStructure {
   readonly states = new Map<string, State>();
   private loaded = false;
 
-  constructor() {
+  /**
+   * @param {ControlCommandSender} commandSender (optional) sends the commands of the controls, without it
+   * Control.sendCommand() rejects
+   */
+  constructor(private readonly commandSender?: ControlCommandSender) {
     this.clear();
   }
 
@@ -116,7 +124,8 @@ class LoxoneStructure {
 
   // adds the control with its states and subcontrols, which are in the room of their parent
   private addControl(uuid: string, section: StructureFileControl, room: Room, parent?: Control): void {
-    const control = new Control(uuid, section, room, parent);
+    const ControlClass = controlClasses.get(section.type) ?? Control;
+    const control = new ControlClass(uuid, section, room, parent, this.commandSender);
     this.controls.set(uuid, control);
     for (const [name, stateUuid] of Object.entries(section.states ?? {})) {
       if (typeof stateUuid !== 'string') continue;

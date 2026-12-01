@@ -48,7 +48,7 @@ class LoxoneClient extends EventEmitter {
   private miniserver: MiniserverInfo | undefined;
   private wiredConnection: WebSocketConnection | undefined;
   private readonly stateMachine: ClientStateMachine;
-  private readonly structure = new LoxoneStructure();
+  private readonly structure = new LoxoneStructure(async (uuidAction, command) => this.control(uuidAction, command));
   private readonly events: EventDispatcher;
   private autoReconnect: AutoReconnect;
   private enableUpdatesRequested = false;
