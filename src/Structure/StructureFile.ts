@@ -12,6 +12,8 @@ interface StructureFileControl {
   /** state names mapped to their UUIDs */
   states?: Record<string, unknown>;
   subControls?: Record<string, StructureFileControl>;
+  /** Type specific settings of the control, e.g. `min` and `max` of a `Slider`. Not all controls have it, and its fields vary even between controls of the same type. */
+  details?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

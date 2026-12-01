@@ -80,7 +80,7 @@ Event names are camelCase:
 
 ## Structure
 
-- `Control.structureSection` is typed `StructureFileControl` instead of `any`. Fields that are not modelled are `unknown`.
+- `Control.structureSection` is typed `StructureFileControl` instead of `any`. Fields that are not modelled are `unknown`. `details` is typed `Record<string, unknown> | undefined`, so `control.structureSection.details?.min` compiles, but its values must be checked before use.
 - `parseStructureFile()` clears `controls`, `states` and `rooms` and refills them, instead of adding to them. Controls in nested subcontrols are included.
 - A failed parse leaves the collections empty. In 2.3.0 they kept whatever was added before the failure.
 
