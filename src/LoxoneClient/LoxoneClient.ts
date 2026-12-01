@@ -189,19 +189,26 @@ class LoxoneClient extends EventEmitter {
           this.log.info('Connected to send the login code');
         }
         try {
+          // Attempt to authenticate with the existing token and the provided login code (if any)
           await this.session.authenticate(existingToken, loginCode?.otpCode);
           break;
         } catch (error: unknown) {
+          // throw non-MFA errors immediately and handle outside
           if (!(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
-          loginCode = await this.mfa.requestCode(error, loginCode, () => {
-            // the Miniserver closes the websocket after the response, the code is sent on a new connection
-            this.autoReconnect.suspend();
-            this.webSocketConnection.close('Multi-Factor Authentication login code required');
-            this.setState(LoxoneClientState.waitingForMfaCode);
-          });
+          if (!this.mfa.hasProvider()) {
+            const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
+            throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
+          }
+          // clean up for waiting for the MFA code
+          this.autoReconnect.suspend();
+          this.webSocketConnection.close('Multi-Factor Authentication login code required');
+          this.setState(LoxoneClientState.waitingForMfaCode);
+          // request the login code from the MFA provider
+          loginCode = await this.mfa.requestCode(error, loginCode);
           this.autoReconnect.resume();
         }
       }
+      // Authentication successful
       this.setState(LoxoneClientState.authenticated);
       this.log.info('Authenticated');
       this.emit('authenticated');

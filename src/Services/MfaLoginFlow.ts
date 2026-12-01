@@ -49,22 +49,26 @@ class MfaLoginFlow {
   }
 
   /**
+   * Checks if the provider is set
+   * @returns {boolean} true if the provider is set
+   */
+  hasProvider(): boolean {
+    return this.provider !== undefined;
+  }
+
+  /**
    * Requests the login code the Miniserver waits for from the mfaCodeProvider
    * @param {LoxoneAuthError} error The error of the failed authentication, awaiting a login code
    * @param {LoginCode | undefined} previous The previously entered login code
-   * @param {() => void} onWaiting Called before waiting for the code, e.g. to close the connection the Miniserver closes
    * @returns {Promise<LoginCode>} The login code with the details of its request
    * @throws {LoxoneAuthError} If no mfaCodeProvider is configured, the code expires or the provider fails
    * @throws {LoginCodeRequestAborted} If abort() was called while waiting for the code
    */
-  async requestCode(error: LoxoneAuthError, previous: LoginCode | undefined, onWaiting: () => void): Promise<LoginCode> {
-    const provider = this.provider;
-    if (!provider) {
+  async requestCode(error: LoxoneAuthError, previous: LoginCode | undefined): Promise<LoginCode> {
+    if (!this.provider) {
       const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
       throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
     }
-
-    onWaiting();
 
     const otp = error.otp ?? {};
     // a wrong code (463) only tells the attempts left, the code was sent to the same address with the same length
@@ -95,7 +99,7 @@ class MfaLoginFlow {
     const signal = AbortSignal.any([disconnect.signal, expiry.signal]);
     try {
       const code: unknown = await untilAborted(
-        provider({
+        this.provider({
           address: this.address,
           username: this.username,
           to,
