@@ -18,6 +18,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "API.md",
+    "BREAKING-CHANGES-3.0.md",
     "EVENTS.md",
     "dist",
     "src",

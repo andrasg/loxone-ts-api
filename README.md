@@ -227,6 +227,8 @@ This will yield a log output similar to:
 
 ## Upgrading to 3.0
 
+See [BREAKING-CHANGES-3.0.md](BREAKING-CHANGES-3.0.md) for the complete list of breaking changes since 2.3.0.
+
 - Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` may break, as internal files moved, e.g. `LoxoneClient.js` to `LoxoneClient/LoxoneClient.js`, `LoxoneEvents/` to `Events/`, `Services/NetworkAdapter.js` to `Network/NetworkAdapter.js` and `LoxoneAuthError.js` to `Errors/LoxoneAuthError.js`.
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
 - `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
