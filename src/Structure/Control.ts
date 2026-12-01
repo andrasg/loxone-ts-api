@@ -1,11 +1,7 @@
-import { LoxoneError } from '../Errors/LoxoneError.js';
-import type TextMessage from '../WebSocketMessages/TextMessage.js';
+import ControlCommand from './ControlCommand.js';
 import type Room from './Room.js';
 import type State from './State.js';
 import type { StructureFileControl } from './StructureFile.js';
-
-/** Sends a command to the control with the UUID, e.g. LoxoneClient.control() */
-type ControlCommandSender = (uuidAction: string, command: string) => Promise<TextMessage>;
 
 class Control {
   uuid: string;
@@ -18,9 +14,8 @@ class Control {
   states: Set<State> = new Set<State>();
   statesByName: Map<string, State> = new Map<string, State>();
   statesByUuid: Map<string, State> = new Map<string, State>();
-  private readonly commandSender: ControlCommandSender | undefined;
 
-  constructor(uuid: string, structureSection: StructureFileControl, room: Room, parent?: Control, commandSender?: ControlCommandSender) {
+  constructor(uuid: string, structureSection: StructureFileControl, room: Room, parent?: Control) {
     this.uuid = uuid;
     this.structureSection = structureSection;
     this.name = structureSection.name;
@@ -29,7 +24,6 @@ class Control {
 
     this.parent = parent;
     this.room = room;
-    this.commandSender = commandSender;
   }
 
   /**
@@ -47,16 +41,13 @@ class Control {
   }
 
   /**
-   * Sends a command to the control, e.g. "on", through the client that parsed the structure
+   * Creates a command for the control, to be sent with LoxoneClient.control()
    * @param {string} command the command, see the Loxone Structure File documentation for the commands of each type
-   * @returns {Promise<TextMessage>} the response of the Miniserver
-   * @throws {LoxoneError} if the structure was not parsed by a client, plus the errors of LoxoneClient.control()
+   * @returns {ControlCommand} the command for the uuidAction of the control
    */
-  async sendCommand(command: string): Promise<TextMessage> {
-    if (!this.commandSender) throw new LoxoneError(`Cannot send '${command}' to ${this.path.join('/')}, the control was not parsed by a client`);
-    return this.commandSender(this.uuidAction, command);
+  command(command: string): ControlCommand {
+    return new ControlCommand(this.uuidAction, command);
   }
 }
 
 export default Control;
-export type { ControlCommandSender };

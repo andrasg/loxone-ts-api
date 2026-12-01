@@ -9,7 +9,7 @@ The package root exports everything below except the network adapters. The subpa
 | `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
 | `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
 | `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `State`, `Room`, `Category`, and the structure file types                                                    |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                                  |
 | `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
 | `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
 
@@ -110,7 +110,7 @@ classDiagram
     +room
     +parent
     +states
-    +sendCommand(command)
+    +command(command)
   }
   class SwitchControl {
     +active
@@ -151,7 +151,8 @@ classDiagram
   LoxoneStructure *-- "*" Control
   Control *-- "*" State
   Control <|-- SwitchControl
-  Control ..> LoxoneClient : sends commands via control()
+  Control ..> ControlCommand : creates
+  LoxoneClient ..> ControlCommand : sends via control()
 ```
 
 Events flow from `WebSocketConnection` through `LoxoneClient` and `EventDispatcher` to the client's events. `MessageDecoder` resolves the `State` of each value and text event from `LoxoneStructure`.
@@ -399,18 +400,20 @@ async sendFileCommand(filename: string, timeoutOverride = clientOptions.commandT
 
 ## `LoxoneClient.control()`
 
-Executes a command on a Loxone control identified by its UUID and waits for the response until `clientOptions.commandTimeout`, unless overridden.
+Executes a command created by a control, e.g. `SwitchControl.on()`, or a command on a Loxone control identified by its UUID, and waits for the response until `clientOptions.commandTimeout`, unless overridden.
 
 See the Loxone [structure file](https://www.loxone.com/wp-content/uploads/datasheets/StructureFile.pdf) for documentation on possible commands.
 
 ### Parameters
 
 ```ts
+async control(command: ControlCommand, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
 async control(uuid: UUID | string, command: string, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
 ```
 
 | parameter       | description                                                                                        |
 | --------------- | -------------------------------------------------------------------------------------------------- |
+| command         | A `ControlCommand` created by a control, see [Typed controls](#typed-controls)                     |
 | uuid            | UUID of the Loxone control to operate                                                              |
 | command         | The command to send                                                                                |
 | timeoutOverride | optional time in milliseconds to wait for the response, defaults to `clientOptions.commandTimeout` |
@@ -502,12 +505,12 @@ methods for their commands. Controls of other types are plain `Control`s. Narrow
 import { SwitchControl } from 'loxone-ts-api/structure';
 
 const control = client.controls.get(uuid);
-if (control instanceof SwitchControl && !control.active) await control.on();
+if (control instanceof SwitchControl && !control.active) await client.control(control.on());
 ```
 
-Every control has `sendCommand(command)`, which sends any command of the Loxone Structure File documentation to the
-control's `uuidAction` through `client.control()`, with the same errors. It rejects with `LoxoneError` if the control
-was not parsed by a client, e.g. by a `LoxoneStructure` created without a command sender.
+Controls don't send commands themselves. Their command methods return a `ControlCommand` holding the `uuidAction` of
+the control and the command, to be sent with `client.control()`. Every control has
+`command(command)` to create any command of the Loxone Structure File documentation, e.g. `control.command('pulse')`.
 
 State getters read the latest event of the state, so they are `undefined` until the first event arrives after
 `enableUpdates()`, and always `undefined` if `clientOptions.maintainLatestEvents` is disabled.

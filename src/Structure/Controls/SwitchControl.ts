@@ -1,6 +1,6 @@
 import LoxoneValueEvent from '../../Events/LoxoneValueEvent.js';
-import type TextMessage from '../../WebSocketMessages/TextMessage.js';
 import Control from '../Control.js';
+import type ControlCommand from '../ControlCommand.js';
 
 /**
  * A control of type "Switch", e.g. a virtual input switch, a push button block or a switched light circuit of a
@@ -19,19 +19,19 @@ class SwitchControl extends Control {
   }
 
   /**
-   * Activates the switch
-   * @returns {Promise<TextMessage>} the response of the Miniserver
+   * Creates the command activating the switch, to be sent with LoxoneClient.control()
+   * @returns {ControlCommand} the "on" command
    */
-  async on(): Promise<TextMessage> {
-    return this.sendCommand('on');
+  on(): ControlCommand {
+    return this.command('on');
   }
 
   /**
-   * Deactivates the switch
-   * @returns {Promise<TextMessage>} the response of the Miniserver
+   * Creates the command deactivating the switch, to be sent with LoxoneClient.control()
+   * @returns {ControlCommand} the "off" command
    */
-  async off(): Promise<TextMessage> {
-    return this.sendCommand('off');
+  off(): ControlCommand {
+    return this.command('off');
   }
 }
 

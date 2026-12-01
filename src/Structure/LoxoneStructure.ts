@@ -1,6 +1,6 @@
 import UUID from '../WebSocketMessages/UUID.js';
 import Category from './Category.js';
-import Control, { type ControlCommandSender } from './Control.js';
+import Control from './Control.js';
 import SwitchControl from './Controls/SwitchControl.js';
 import Room from './Room.js';
 import State from './State.js';
@@ -35,11 +35,7 @@ class LoxoneStructure {
   readonly states = new Map<string, State>();
   private loaded = false;
 
-  /**
-   * @param {ControlCommandSender} commandSender (optional) sends the commands of the controls, without it
-   * Control.sendCommand() rejects
-   */
-  constructor(private readonly commandSender?: ControlCommandSender) {
+  constructor() {
     this.clear();
   }
 
@@ -125,7 +121,7 @@ class LoxoneStructure {
   // adds the control with its states and subcontrols, which are in the room of their parent
   private addControl(uuid: string, section: StructureFileControl, room: Room, parent?: Control): void {
     const ControlClass = controlClasses.get(section.type) ?? Control;
-    const control = new ControlClass(uuid, section, room, parent, this.commandSender);
+    const control = new ControlClass(uuid, section, room, parent);
     this.controls.set(uuid, control);
     for (const [name, stateUuid] of Object.entries(section.states ?? {})) {
       if (typeof stateUuid !== 'string') continue;

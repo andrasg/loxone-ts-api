@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Control, LoxoneError, LoxoneStructure, SwitchControl } from '../dist/index.js';
+import { ControlCommand, LoxoneStructure, SwitchControl } from '../dist/index.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
 const light = '00000003-0000-0000-0000000000000000';
@@ -60,12 +60,8 @@ void test('loading again replaces the previous contents, a failed load leaves it
   assert.equal(structure.rooms.size, 1);
 });
 
-void test('Switch controls are parsed as SwitchControl and send on and off to their uuidAction', async () => {
-  const sent = [];
-  const structure = new LoxoneStructure(async (uuidAction, command) => {
-    sent.push(`${uuidAction}/${command}`);
-    return Promise.resolve('response');
-  });
+void test('Switch controls are parsed as SwitchControl, creating on and off commands for their uuidAction', () => {
+  const structure = new LoxoneStructure();
   const loaded = file();
   loaded.controls[light].subControls[dimmer].subControls[channel].uuidAction = `${light}/AI1`;
   structure.load(loaded);
@@ -73,16 +69,9 @@ void test('Switch controls are parsed as SwitchControl and send on and off to th
   const channelSwitch = structure.controls.get(channel);
   assert.ok(channelSwitch instanceof SwitchControl);
   assert.ok(!(structure.controls.get(dimmer) instanceof SwitchControl));
-  assert.equal(await channelSwitch.on(), 'response');
-  await channelSwitch.off();
-  assert.deepEqual(sent, [`${light}/AI1/on`, `${light}/AI1/off`]);
-});
-
-void test('commands of controls not parsed by a client reject', async () => {
-  const structure = new LoxoneStructure();
-  structure.load(file());
-
-  const channelSwitch = structure.controls.get(channel);
-  await assert.rejects(channelSwitch.on(), (error) => error instanceof LoxoneError && /Ceiling\/Dimmer\/Channel/.test(error.message));
-  assert.ok(channelSwitch instanceof Control);
+  const on = channelSwitch.on();
+  assert.ok(on instanceof ControlCommand);
+  assert.equal(on.uuidAction, `${light}/AI1`);
+  assert.equal(on.command, 'on');
+  assert.equal(channelSwitch.off().toString(), `${light}/AI1/off`);
 });
