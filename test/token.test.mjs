@@ -151,7 +151,7 @@ void test('token and tokenValidUntil expose the token in use until it is killed'
   assert.equal(miniserver.sessions.at(-1).authenticatedWith, 'token');
   await other.disconnect({ killToken: false });
 
-  // the default keeps a token supplied to connect(), as its lifetime is managed by the caller
+  // the default keeps the token
   await client.connect({ token });
   await client.disconnect();
   assert.ok(miniserver.tokens.has(token));
@@ -173,23 +173,42 @@ void test('an invalid token passed to connect falls back to the password', async
   assert.equal(miniserver.sessions.length, 2);
   assert.equal(miniserver.sessions[1].authenticatedWith, 'password');
   assert.notEqual(client.token, 'unknown');
-  // the token acquired instead is not the caller's, so the default kills it
-  const acquired = client.token;
-  await client.disconnect();
-  assert.equal(miniserver.tokens.has(acquired), false);
 });
 
-void test('disconnect kills the token unless it is persisted', async (t) => {
-  for (const tokenPersistenceEnabled of [true, false]) {
-    const dir = await tempDir(t);
-    const { miniserver, createClient } = fakeMiniserver(t);
-    const client = createClient({ tokenPersistenceEnabled, tokenPersistencePath: dir });
-    await client.connect();
-    const { token } = client;
-    await client.disconnect();
-    assert.equal(miniserver.tokens.has(token), tokenPersistenceEnabled);
-    assert.equal(sessionCommands(miniserver, 'jdev/sys/killtoken/').length, tokenPersistenceEnabled ? 0 : 1);
-  }
+void test('tokenChanged reports acquired and renewed tokens, not the supplied one', async (t) => {
+  const { createClient } = fakeMiniserver(t);
+  const issuer = createClient();
+  const issued = [];
+  issuer.on('tokenChanged', (token, validUntil) => issued.push({ token, validUntil }));
+  await issuer.connect();
+  assert.deepEqual(issued, [{ token: issuer.token, validUntil: issuer.tokenValidUntil }]);
+  await issuer.disconnect({ killToken: false });
+
+  const client = createClient();
+  const changed = [];
+  client.on('tokenChanged', (token) => changed.push(token));
+  await client.connect({ token: issued[0].token });
+  assert.deepEqual(changed, []);
+  const renewed = await client.refreshToken();
+  assert.deepEqual(changed, [renewed]);
+  await client.disconnect({ killToken: false });
+
+  // a rejected supplied token is replaced by an acquired one
+  await client.connect({ token: 'unknown' });
+  assert.deepEqual(changed, [renewed, client.token]);
+});
+
+void test('disconnect kills the token only when asked to', async (t) => {
+  const { miniserver, createClient } = fakeMiniserver(t);
+  const client = createClient();
+  await client.connect();
+  const { token } = client;
+  await client.disconnect();
+  assert.ok(miniserver.tokens.has(token));
+  assert.equal(sessionCommands(miniserver, 'jdev/sys/killtoken/').length, 0);
+  await client.connect();
+  await client.disconnect({ killToken: true });
+  assert.equal(miniserver.tokens.has(token), false);
 });
 
 void test('killing a token removes it from the store', async (t) => {
@@ -571,52 +590,14 @@ void test('a refresh failing after the refresher was stopped does not schedule a
   assert.equal(Reflect.get(refresher, 'timer'), undefined);
 });
 
-void test('a supplied token is not refreshed, expiring and expired are notified instead', async (t) => {
-  const renew = t.mock.fn(async () => Promise.resolve());
-  const notified = [];
-  let supplied = true;
-  let expiry = new Date(Date.now() + 3_600_000);
-  const refresher = new TokenRefresher(log, () => expiry, renew, {
-    isSupplied: () => supplied,
-    expiring: (expiresAt) => notified.push(['expiring', expiresAt]),
-    expired: (expiredAt) => notified.push(['expired', expiredAt]),
-  });
-  t.after(() => refresher.stop());
-
-  // notified exactly when it would be refreshed
-  refresher.start();
-  assert.ok(Math.abs(Reflect.get(refresher, 'timer')._idleTimeout - 1_800_000) < 100);
-
-  expiry = new Date(Date.now() + 20);
-  await Reflect.get(refresher, 'run').call(refresher);
-  assert.deepEqual(notified, [['expiring', expiry]]);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.deepEqual(notified, [
-    ['expiring', expiry],
-    ['expired', expiry],
-  ]);
-  assert.equal(Reflect.get(refresher, 'timer'), undefined);
-
-  // once the client manages the token, it is refreshed again
-  supplied = false;
-  expiry = new Date(Date.now() + 3_600_000);
-  await Reflect.get(refresher, 'run').call(refresher);
-  assert.equal(renew.mock.callCount(), 1);
-  assert.equal(notified.length, 2);
-});
-
-void test('a managed token emits expired after renewal fails until expiry', async (t) => {
+void test('a token emits expired after renewal fails until expiry', async (t) => {
   const expired = [];
   const expiry = new Date(Date.now() + 20);
   const refresher = new TokenRefresher(
     log,
     () => expiry,
     async () => Promise.reject(unavailable()),
-    {
-      isSupplied: () => false,
-      expiring: () => assert.fail('managed token should not emit expiring'),
-      expired: (expiredAt) => expired.push(expiredAt),
-    },
+    (expiredAt) => expired.push(expiredAt),
   );
   t.after(() => refresher.stop());
 
@@ -652,7 +633,7 @@ void test('an explicit refresh during the automatic one shares its renewal', asy
   assert.equal(client.token, token);
 });
 
-void test('a supplied token and its renewals remain managed by the caller and are not persisted', async (t) => {
+void test('a supplied token and its renewals are refreshed automatically and persisted', async (t) => {
   const dir = await tempDir(t);
   const { miniserver, createClient } = fakeMiniserver(t);
   const issuer = createClient();
@@ -664,11 +645,13 @@ void test('a supplied token and its renewals remain managed by the caller and ar
   const store = new TokenStore(log, dir, 'user', 'web');
   store.identify(serialNr);
   await client.connect({ token });
-  assert.equal(await store.load(), undefined);
+  assert.equal((await store.load()).token, token);
+  const refresher = Reflect.get(Reflect.get(client, 'connection'), 'refresher');
+  assert.notEqual(Reflect.get(refresher, 'timer'), undefined);
   const renewed = await client.refreshToken();
   assert.equal(renewed, client.token);
   assert.notEqual(renewed, token);
-  assert.equal(await store.load(), undefined);
+  assert.equal((await store.load()).token, renewed);
   await client.disconnect();
   assert.equal(miniserver.tokens.has(renewed), true);
 });

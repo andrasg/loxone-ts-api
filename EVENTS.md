@@ -33,11 +33,16 @@ Fires when the connection the client uses drops or is closed by `disconnect()`. 
 Fires when the Miniserver rejects authentication. See [Authentication errors](README.md#authentication-errors).
 
 ```ts
-  tokenExpiring: (expiresAt: Date) => void;
   tokenExpired: (expiredAt: Date) => void;
 ```
 
-`tokenExpiring` fires only for a token passed to `connect({ token })`, which the client does not refresh automatically. It fires when the client would refresh it: 2 hours before it expires, or halfway through its remaining validity if that is shorter. Renew it with `refreshToken()` or reconnect with a new one; explicit refresh preserves caller ownership, so later refresh remains manual. `tokenExpired` fires when any current token expires.
+Fires when the current token expires, e.g. because refreshing it failed until its expiry. Every token, also one passed to `connect({ token })`, is refreshed automatically 2 hours before it expires, or halfway through its remaining validity if that is shorter.
+
+```ts
+  tokenChanged: (token: string, validUntil: Date) => void;
+```
+
+Fires when the client acquires or renews a token, or authenticates with a persisted one, also when reconnecting or refreshing automatically. Use it to store the token outside the client. It does not fire for the token passed to `connect({ token })`, only for its renewals.
 
 ```ts
   textMessage: (message: TextMessage) => void;

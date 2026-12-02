@@ -223,7 +223,7 @@ void test('disconnect still cleans up if token invalidation fails', async (t) =>
   const log = t.mock.method(AnsiLogger.prototype, 'error', () => null);
 
   await client.connect();
-  await client.disconnect();
+  await client.disconnect({ killToken: true });
 
   assert.ok(close.mock.callCount() >= 1);
   assert.equal(Reflect.get(client, 'connection').isClosed, true);

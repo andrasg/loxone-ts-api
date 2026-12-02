@@ -10,19 +10,9 @@ const MIN_REFRESH_DELAY_MS = 10_000;
 const MAX_TIMER_MS = 7 * 24 * 3600 * 1000;
 const RETRY_DELAY_MS = 5 * 60 * 1000;
 
-/** Notifies about token expiry, and about a supplied token that will not be renewed automatically */
-export interface TokenNotifier {
-  /** Whether the current token was supplied by the user */
-  isSupplied: () => boolean;
-  /** Called when the token would be renewed if it was not supplied */
-  expiring: (expiresAt: Date) => void;
-  /** Called when the current token expires */
-  expired: (expiredAt: Date) => void;
-}
-
 /**
- * Renews the token of a connection before it expires, retrying failed renewals until it expires. A token supplied by
- * the user is not renewed, the user is notified instead when it expires soon. Stopped when the connection closes.
+ * Renews the token of a connection before it expires, retrying failed renewals until it expires. Stopped when the
+ * connection closes.
  */
 class TokenRefresher {
   private timer: NodeJS.Timeout | undefined;
@@ -34,14 +24,14 @@ class TokenRefresher {
   /**
    * @param {AnsiLogger} log The logger
    * @param {() => Date | undefined} expiry Returns the expiry of the current token
-   * @param {(signal: AbortSignal) => Promise<void>} renew Refreshes the token, or acquires a new one if it expired
-   * @param {TokenNotifier} [notifier] (optional) notified about token expiry
+   * @param {(signal: AbortSignal) => Promise<void>} renew Refreshes the token, rejects if it expired
+   * @param {(expiredAt: Date) => void} [expired] (optional) called when the current token expires
    */
   constructor(
     private readonly log: AnsiLogger,
     private readonly expiry: () => Date | undefined,
     private readonly renew: (signal: AbortSignal) => Promise<void>,
-    private readonly notifier?: TokenNotifier,
+    private readonly expired?: (expiredAt: Date) => void,
   ) {}
 
   /** Schedules the renewal of the current token */
@@ -80,7 +70,7 @@ class TokenRefresher {
     if (refreshInMs === undefined) {
       refreshInMs = Math.max(remainingMs - Math.min(REFRESH_BUFFER_MS, remainingMs / 2), MIN_REFRESH_DELAY_MS);
       const at = new Date(Date.now() + refreshInMs).toLocaleString();
-      this.log.info(this.isSupplied() ? `Token was supplied, not refreshing it automatically, notifying at ${at}` : `Scheduling token refresh at ${at}`);
+      this.log.info(`Scheduling token refresh at ${at}`);
     }
     refreshInMs = Math.min(refreshInMs, remainingMs);
     const due = refreshInMs <= MAX_TIMER_MS;
@@ -100,10 +90,6 @@ class TokenRefresher {
       this.notifyExpired(expiry);
       return;
     }
-    if (this.isSupplied()) {
-      this.notifyExpiring();
-      return;
-    }
     const signal = this.stopped.signal;
     try {
       this.log.info('Reached scheduled token refresh time');
@@ -120,20 +106,6 @@ class TokenRefresher {
       this.log.error(`Token refresh failed (attempt ${this.retries}):`, error);
       this.schedule(RETRY_DELAY_MS * this.retries);
     }
-  }
-
-  private isSupplied(): boolean {
-    return this.notifier?.isSupplied() ?? false;
-  }
-
-  private notifyExpiring(): void {
-    const notifier = this.notifier;
-    const expiry = this.expiry();
-    if (!notifier || !expiry || this.stopped.signal.aborted) return;
-    this.log.warn(`Token supplied to connect() expires at ${expiry.toLocaleString()}, it is not refreshed automatically`);
-    this.clearTimer();
-    this.scheduleExpiry();
-    notifier.expiring(expiry);
   }
 
   private scheduleExpiry(): void {
@@ -156,9 +128,9 @@ class TokenRefresher {
   }
 
   private notifyExpired(expectedExpiry: Date): void {
-    const notifier = this.notifier;
+    const expired = this.expired;
     const expiry = this.expiry();
-    if (!notifier || !expiry || this.stopped.signal.aborted) return;
+    if (!expired || !expiry || this.stopped.signal.aborted) return;
     if (expiry.getTime() !== expectedExpiry.getTime()) {
       this.start();
       return;
@@ -168,7 +140,7 @@ class TokenRefresher {
     this.clearTimer();
     this.clearExpiryTimer();
     this.log.warn(`Token expired at ${expiry.toLocaleString()}`);
-    notifier.expired(expiry);
+    expired(expiry);
   }
 
   private clearTimer(): void {

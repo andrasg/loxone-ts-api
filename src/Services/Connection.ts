@@ -27,8 +27,6 @@ export interface ConnectionEvents extends MessageEvents {
   phase: [phase: ConnectionPhase];
   /** Emitted once, when the connection is closed, also if establishing it failed */
   close: [reason: string];
-  /** Emitted when a token supplied by the user would be refreshed, it is not refreshed automatically */
-  tokenExpiring: [expiresAt: Date];
   /** Emitted when the current token expires */
   tokenExpired: [expiredAt: Date];
 }
@@ -258,11 +256,7 @@ class Connection extends EventEmitter<ConnectionEvents> {
       async () => {
         await this.renewToken();
       },
-      {
-        isSupplied: (): boolean => this.deps.tokens.isSupplied,
-        expiring: (expiresAt): boolean => this.emit('tokenExpiring', expiresAt),
-        expired: (expiredAt): boolean => this.emit('tokenExpired', expiredAt),
-      },
+      (expiredAt) => this.emit('tokenExpired', expiredAt),
     );
     this.refresher.start();
   }

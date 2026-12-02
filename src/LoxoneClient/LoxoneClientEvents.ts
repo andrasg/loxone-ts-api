@@ -20,8 +20,8 @@ interface LoxoneClientEvents {
   textEvent: (event: LoxoneTextEvent) => void;
   dayTimerEvent: (event: LoxoneDayTimerEvent) => void;
   weatherEvent: (event: LoxoneWeatherEvent) => void;
-  tokenExpiring: (expiresAt: Date) => void;
   tokenExpired: (expiredAt: Date) => void;
+  tokenChanged: (token: string, validUntil: Date) => void;
 }
 
 export default LoxoneClientEvents;

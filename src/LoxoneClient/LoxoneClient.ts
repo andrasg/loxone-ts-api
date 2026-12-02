@@ -38,10 +38,8 @@ const S = LoxoneClientState;
 /** Options of LoxoneClient.connect() */
 export interface ConnectOptions {
   /**
-   * A previously issued token to authenticate with, instead of the cached or persisted one. Its lifetime is managed by
-   * the caller: it is not refreshed automatically and tokenExpiring is emitted before expiry, while tokenExpired is
-   * emitted for all tokens. Explicit refreshToken() preserves caller ownership, and disconnect() does not kill the
-   * supplied token by default.
+   * A previously issued token to authenticate with, instead of the cached or persisted one. It is refreshed
+   * automatically and persisted like any other token, tokenChanged reports its renewals.
    */
   token?: string;
   /** Cancels connecting, until the client is ready */
@@ -51,8 +49,7 @@ export interface ConnectOptions {
 /** Options of LoxoneClient.disconnect() */
 export interface DisconnectOptions {
   /**
-   * Whether to kill (invalidate) the token and remove it from the token store, defaults to false when token
-   * persistence is enabled or the token in use was supplied to connect(), and true otherwise
+   * Whether to kill (invalidate) the token and remove it from the token store, defaults to false
    */
   killToken?: boolean;
 }
@@ -187,7 +184,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, username, options.tokenType) : undefined;
-    this.tokenCache = new TokenCache(this.log, tokenStore);
+    this.tokenCache = new TokenCache(this.log, tokenStore, (token) => this.emit('tokenChanged', token.token, tokenExpiry(token.validUntil)));
     this.username = username;
     this.password = password;
     this.mfa = new MfaLoginFlow(options.mfaCodeProvider, this.log, address, username);
@@ -392,7 +389,6 @@ class LoxoneClient extends EventEmitter<EventArgs> {
     connection.on('textEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('textEvent', event)));
     connection.on('dayTimerEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('dayTimerEvent', event)));
     connection.on('weatherEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('weatherEvent', event)));
-    connection.on('tokenExpiring', (expiresAt) => isCurrent() && this.emit('tokenExpiring', expiresAt));
     connection.on('tokenExpired', (expiredAt) => isCurrent() && this.emit('tokenExpired', expiredAt));
   }
 
@@ -503,8 +499,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
   }
 
   private async runDisconnect(options: DisconnectOptions): Promise<void> {
-    // the user manages the lifetime of a token they supplied to connect()
-    const killToken = options.killToken ?? !(this.options.tokenPersistenceEnabled || this.tokenCache.isSupplied);
+    const killToken = options.killToken ?? false;
     this.enableUpdatesRequested = false;
     this.stateMachine.transition(S.disconnecting);
     const loop = this.loop;

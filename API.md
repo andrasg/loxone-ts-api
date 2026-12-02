@@ -309,7 +309,7 @@ Every attempt runs in a new connection, which:
 
 1. Resolves the address and checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 fails without retrying
 1. Opens the WebSocket and exchanges the session key
-1. Authenticates with the token: the one passed to `connect()`, else the one acquired by a previous attempt of this client, else the persisted one. A token rejected as invalid is discarded and a new one is acquired with the password, a token requiring a password change fails without trying the password. A login code is asked for if Multi-Factor Authentication requires one, see the [README](README.md#multi-factor-authentication)
+1. Authenticates with the token: the one passed to `connect()`, else the one acquired by a previous attempt of this client, else the persisted one. A token rejected as invalid is discarded and a new one is acquired with the password on a new WebSocket, as the Miniserver closes the rejected one, a token requiring a password change fails without trying the password. A login code is asked for if Multi-Factor Authentication requires one, see the [README](README.md#multi-factor-authentication)
 1. Switches to the local address if `clientOptions.preferLocalConnection` is set and the connection is remote, see [Switching to the local address](#switching-to-the-local-address)
 1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`) and schedules the automatic token refresh
 
@@ -356,7 +356,7 @@ Stops connecting or reconnecting, so a pending `connect()` rejects with `LoxoneA
 
 | parameter         | description                                                                                                                                                                                               |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` when token persistence is enabled or the token in use was passed to `connect({ token })`, `true` otherwise |
+| options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` |
 
 ## `LoxoneClient.getStructureFile()`
 
@@ -613,7 +613,7 @@ async checkToken(token?: string): Promise<void>
 
 ## `LoxoneClient.refreshToken()`
 
-Refreshes the active token. An expired token can't be refreshed and the call rejects; connect again to acquire a new one. Resolves with the new token. A token passed to `connect({ token })` remains managed by the caller after an explicit refresh: it is not refreshed automatically and `disconnect()` does not kill it by default.
+Refreshes the active token. An expired token can't be refreshed and the call rejects; connect again to acquire a new one. Resolves with the new token. Fires `tokenChanged` with the new token, and persists it if token persistence is enabled.
 
 ### Parameters
 

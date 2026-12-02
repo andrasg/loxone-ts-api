@@ -16,11 +16,11 @@ export interface CachedToken {
  */
 class TokenCache {
   private cachedToken: CachedToken | undefined;
-  private supplied = false;
 
   constructor(
     private readonly log: AnsiLogger,
     private readonly store: TokenStore | undefined,
+    private readonly onChange?: (token: Token) => void,
   ) {}
 
   /**
@@ -29,14 +29,6 @@ class TokenCache {
    */
   get current(): CachedToken | undefined {
     return this.cachedToken;
-  }
-
-  /**
-   * Whether the cached token was supplied by the user, rather than acquired or renewed by the client
-   * @returns {boolean} true if the cached token is the one passed to use()
-   */
-  get isSupplied(): boolean {
-    return this.supplied;
   }
 
   /**
@@ -54,7 +46,6 @@ class TokenCache {
   async find(): Promise<string | undefined> {
     if (this.cachedToken && (this.cachedToken.validUntil === undefined || !this.isExpired(this.cachedToken.validUntil))) return this.cachedToken.token;
     this.cachedToken = undefined;
-    this.supplied = false;
     const persisted = await this.store?.load();
     if (!persisted) return undefined;
     if (this.isExpired(persisted.validUntil)) {
@@ -71,19 +62,18 @@ class TokenCache {
    */
   use(token: string): void {
     this.cachedToken = { token, validUntil: undefined };
-    this.supplied = true;
   }
 
   /**
-   * Caches a token, and persists it unless it is the caller's. A token supplied by the user, and its renewals, remain
-   * the caller's, a newly acquired token is the client's.
+   * Caches and persists a token. Notifies onChange of a new or renewed token.
    * @param {Token} token The token
    * @param {boolean} [renewed] (optional) whether the token is a renewal of the cached one
    */
   async save(token: Token, renewed = false): Promise<void> {
-    this.supplied &&= renewed || this.cachedToken?.token === token.token;
+    const changed = this.cachedToken?.token !== token.token;
     this.cachedToken = token;
-    if (!this.supplied) await this.store?.save(token.token, String(token.validUntil));
+    await this.store?.save(token.token, String(token.validUntil));
+    if (changed || renewed) this.onChange?.(token);
   }
 
   /**
@@ -91,7 +81,6 @@ class TokenCache {
    */
   async discard(): Promise<void> {
     this.cachedToken = undefined;
-    this.supplied = false;
     await this.store?.remove();
   }
 

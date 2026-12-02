@@ -67,13 +67,13 @@ Requires a Loxone Miniserver with firmware version 11.2 or higher. `connect()` r
 
 ## Authentication
 
-Uses token authentication with the Miniserver. Automatically attempts token refresh before expiry, except for a token passed to `connect({ token })`: the client emits [`tokenExpiring` and `tokenExpired`](EVENTS.md) for it instead.
+Uses token authentication with the Miniserver. Automatically attempts token refresh before expiry, also for a token passed to `connect({ token })`. The client emits [`tokenChanged`](EVENTS.md) for every acquired or renewed token, and `tokenExpired` if a token expires.
 
 `clientOptions.tokenType` selects the token permission requested from the Miniserver: `"web"` (default, short lived) or `"app"` (long lived, lasts for weeks).
 
 ### Token persistence
 
-Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver serial number, username and token type, so connecting to the same Miniserver by another address (e.g. its local IP, hostname or serial number) reuses the token. A token supplied to `connect({ token })` and its renewals are managed by the caller and never persisted. They are kept in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
+Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver serial number, username and token type, so connecting to the same Miniserver by another address (e.g. its local IP, hostname or serial number) reuses the token. A token supplied to `connect({ token })` is persisted too. They are kept in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
 
 > Tokens are stored cleartext on disk
 
@@ -186,9 +186,10 @@ const token = client.token;
 // disconnects and skips invalidation of token
 await client.disconnect({ killToken: false });
 
-// uses supplied token for auth instead of acquiring a new one, it is not refreshed automatically
+// uses supplied token for auth instead of acquiring a new one, it is refreshed automatically
 await client.connect({ token });
-client.on('tokenExpiring', () => void client.refreshToken());
+// stores every acquired or renewed token, e.g. its refreshes, or a new one when the supplied one was rejected
+client.on('tokenChanged', (newToken, validUntil) => saveToken(newToken, validUntil));
 
 // sets a switch to on
 await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
@@ -206,7 +207,7 @@ client.on('valueEvent', (event) => {
 // initiates streaming of events
 await client.enableUpdates();
 
-// disconnects and kills token, a token supplied to connect() is only killed when requested explicitly
+// disconnects and kills token, it is only killed when requested explicitly
 await client.disconnect({ killToken: true });
 ```
 
@@ -233,7 +234,7 @@ See [BREAKING-CHANGES-3.0.md](BREAKING-CHANGES-3.0.md) for the complete list of 
 - Import `LoxoneClient` from the package root, and the other classes from the subpath of their area, e.g. `import { LoxoneAuthError } from 'loxone-ts-api/errors'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` are no longer possible, see [Imports](API.md#imports).
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
 - `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` is unchanged, `refreshToken()` now resolves with the new token, and rejects for an expired token instead of acquiring a new one.
-- `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`. A token supplied to `connect({ token })` is no longer killed or refreshed automatically. Explicit `refreshToken()` preserves caller ownership; `tokenExpiring` fires before a supplied token expires, while `tokenExpired` fires for any current token.
+- `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`. `disconnect()` no longer kills the token unless `killToken: true` is passed. `tokenChanged` reports every acquired or renewed token and `tokenExpired` fires when the current token expires.
 - `find()` no longer prints a table, use `describe()` to print its results. It no longer connects and disconnects by itself, call `connect()` first unless the structure is already parsed or `structureFile` is set.
 - `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.
 - `LoxoneClientState` is a const object and a string union type instead of an enum. `LoxoneClientState.ready` still works, and states can be compared to strings, e.g. `client.state === 'ready'`.
