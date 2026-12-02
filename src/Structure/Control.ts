@@ -54,7 +54,7 @@ class Control {
   /**
    * Creates a command for the control, to be sent with LoxoneClient.control()
    * @param {string} command the command, see the Loxone Structure File documentation for the commands of each type
-   * @returns {ControlCommand} the command for the uuidAction of the control
+   * @returns {ControlCommand} the command, to be sent to the uuidAction of the control
    */
   command(command: string): ControlCommand {
     return new ControlCommand(command);

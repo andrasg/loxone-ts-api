@@ -39,6 +39,13 @@ Fires when a WebSocket error is encountered.
 Fires when the Miniserver rejects authentication. See [Authentication errors](README.md#authentication-errors).
 
 ```ts
+  textMessage: (message: TextMessage) => void;
+  fileMessage: (message: FileMessage) => void;
+```
+
+Fires for text and file messages from the Miniserver that are not the response to a command sent by the client.
+
+```ts
   stateChanged: (newState: LoxoneClientState) => void;
 ```
 

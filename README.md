@@ -241,7 +241,7 @@ See [BREAKING-CHANGES-3.0.md](BREAKING-CHANGES-3.0.md) for the complete list of 
 - All errors thrown by the client extend `LoxoneError`. Public methods reject with them as is instead of wrapping them in an `Error`. Calls in a wrong state reject with `LoxoneStateError`, unanswered commands with `LoxoneTimeoutError`.
 - `LoxoneClientOptions` is an interface, all its fields are optional. `client.options` holds the resolved options.
 - Event `toString()` no longer contains ANSI color codes, see `formatEvent`.
-- The structure is parsed into `LoxoneStructure`, `client.controls`, `client.states` and `client.rooms` are replaced on every `parseStructureFile()`, controls in nested subcontrols are included.
+- The structure is parsed into `LoxoneStructure`, `client.controls`, `client.states` and `client.rooms` are cleared and refilled on every `parseStructureFile()` instead of being added to, controls in nested subcontrols are included.
 
 ## API surface
 
@@ -253,7 +253,7 @@ See [EVENTS.md](EVENTS.md) for the events emitted by `LoxoneClient`.
 
 ## Disclaimer
 
-While the author took special care to follow Loxone [official documentation](https://www.loxone.com/wp-content/uploads/datasheets/CommunicatingWithMiniserver.pdf), use this module at your own risk.
+While the author took special care to follow Loxone [official documentation](https://www.loxone.com/enen/kb/api/), use this module at your own risk.
 
 ## Acknowledgements, credits
 

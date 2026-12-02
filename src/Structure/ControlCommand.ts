@@ -1,5 +1,5 @@
 /**
- * A command for a control, created by the control, e.g. SwitchControl.on(), and sent with LoxoneClient.control()
+ * A command for a control, created by Control.command(), and sent to the control with LoxoneClient.control()
  */
 class ControlCommand {
   constructor(
@@ -8,7 +8,7 @@ class ControlCommand {
   ) {}
 
   /**
-   * The command as sent to the Miniserver after "jdev/sps/io/"
+   * The command as sent to the Miniserver after "jdev/sps/io/<uuid>/"
    * @returns {string} e.g. "set/50"
    */
   toCommandString(): string {

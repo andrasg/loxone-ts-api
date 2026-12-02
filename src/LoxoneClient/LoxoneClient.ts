@@ -380,7 +380,7 @@ class LoxoneClient extends EventEmitter {
   }
 
   /**
-   * Executes a command created by a control, e.g. SwitchControl.on(), or a command on the control identified by the UUID.
+   * Executes a command, or a ControlCommand created by Control.command(), on the control identified by the UUID.
    * @param {string | UUID} target The UUID of the control
    * @param {string | ControlCommand} controlCommand The command to execute
    * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option

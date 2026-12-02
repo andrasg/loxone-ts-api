@@ -69,7 +69,7 @@ Event names are camelCase:
 
 - All fields are `readonly`.
 - `isEnriched` is removed, check `event.state` instead. The state is resolved when the event is received.
-- `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`.
+- `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`. `UUID.stringValue` and `UUID.dataLength` are `readonly`.
 - `toString()` no longer contains ANSI color codes, use `formatEvent()` for colored output.
 - `toString()` is implemented by `LoxoneEvent` as `"<path> = <value>"`, subclasses implement the new abstract `valueString()` instead. Custom event subclasses must be updated.
 - The `toString()` text of day timer and weather events changed, e.g. `LoxoneDayTimerEvent: uuid=<uuid>, defValue=…, entries=…` becomes `<uuid> = defValue=…, entries=…`.

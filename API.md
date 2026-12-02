@@ -9,7 +9,7 @@ The package root exports everything below except the network adapters. The subpa
 | `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
 | `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
 | `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `SwitchControl`, `DimmerControl`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                 |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                                                   |
 | `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
 | `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
 
@@ -113,17 +113,6 @@ classDiagram
     +states
     +command(command)
   }
-  class SwitchControl {
-    +active
-    +on()
-    +off()
-  }
-  class DimmerControl {
-    +position
-    +on()
-    +off()
-    +setPosition(position)
-  }
   class State {
     +uuid
     +name
@@ -157,8 +146,6 @@ classDiagram
   EventDispatcher ..> State : sets latestEvent
   LoxoneStructure *-- "*" Control
   Control *-- "*" State
-  Control <|-- SwitchControl
-  Control <|-- DimmerControl
   Control ..> ControlCommand : creates
   LoxoneClient ..> ControlCommand : sends via control()
 ```
@@ -410,22 +397,20 @@ async sendFileCommand(filename: string, timeoutOverride = clientOptions.commandT
 
 ## `LoxoneClient.control()`
 
-Executes a command created by a control, e.g. `SwitchControl.on()`, or a command on a Loxone control identified by its UUID, and waits for the response until `clientOptions.commandTimeout`, unless overridden.
+Executes a command on the Loxone control identified by its UUID, and waits for the response until `clientOptions.commandTimeout`, unless overridden. The command is a string or a `ControlCommand` created by `Control.command()`, see [Control commands](#control-commands).
 
-See the Loxone [structure file](https://www.loxone.com/wp-content/uploads/datasheets/StructureFile.pdf) for documentation on possible commands.
+See the Structure File document on the Loxone [API page](https://www.loxone.com/enen/kb/api/) for the commands of each control type.
 
 ### Parameters
 
 ```ts
-async control(command: ControlCommand, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
-async control(uuid: UUID | string, command: string, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
+async control(target: UUID | string, controlCommand: string | ControlCommand, timeoutOverride = clientOptions.commandTimeout): Promise<TextMessage>
 ```
 
 | parameter       | description                                                                                        |
 | --------------- | -------------------------------------------------------------------------------------------------- |
-| command         | A `ControlCommand` created by a control, see [Typed controls](#typed-controls)                     |
-| uuid            | UUID of the Loxone control to operate                                                              |
-| command         | The command to send                                                                                |
+| target          | UUID of the Loxone control to operate, e.g. `control.uuidAction`                                   |
+| controlCommand  | The command to send, e.g. `'on'`, or a `ControlCommand` created by `Control.command()`             |
 | timeoutOverride | optional time in milliseconds to wait for the response, defaults to `clientOptions.commandTimeout` |
 
 ### Returns
@@ -448,7 +433,7 @@ Failures are logged; commands are not retried or compensated.
 Calls made before the client is ready reject with `LoxoneStateError`, unanswered commands
 with `LoxoneTimeoutError`, see [Errors](#errors).
 
-**Compatibility change:** Non-200 responses and responses with `value: "0"` previously
+**Compatibility change in 2.1.0:** Non-200 responses and responses with `value: "0"` previously
 only logged errors and resolved. Callers must now handle their rejected promises.
 The successful return type remains `Promise<TextMessage>`.
 
@@ -506,33 +491,17 @@ describe(control: Control): ControlDescription
 
 Returns the category and room names of a control of the parsed structure, and its path, e.g. `"Parent/Subcontrol"`.
 
-## Typed controls
+## Control commands
 
-Parsing the structure creates a subclass of `Control` for the control types below, with getters for their states and
-methods for their commands. Controls of other types are plain `Control`s. Narrow a control with `instanceof`:
+Controls don't send commands themselves. `Control.command(command)` creates a `ControlCommand` holding a command of the
+Loxone Structure File documentation, e.g. `'pulse'`, to be sent to the control with `client.control()`:
 
 ```ts
-import { SwitchControl } from 'loxone-ts-api/structure';
-
 const control = client.controls.get(uuid);
-if (control instanceof SwitchControl && !control.active) await client.control(control.on());
+await client.control(control.uuidAction, control.command('on'));
 ```
 
-Controls don't send commands themselves. Their command methods return a `ControlCommand` holding the `uuidAction` of
-the control and the command, to be sent with `client.control()`. Every control has
-`command(command)` to create any command of the Loxone Structure File documentation, e.g. `control.command('pulse')`.
-
-State getters read the latest event of the state, so they are `undefined` until the first event arrives after
-`enableUpdates()`, and always `undefined` if `clientOptions.maintainLatestEvents` is disabled.
-
-| class           | type     | states                                      | commands                                                                                                                         |
-| --------------- | -------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `SwitchControl` | `Switch` | `active: boolean \| undefined`, on if not 0 | `on()` activates the switch, `off()` deactivates it                                                                              |
-| `DimmerControl` | `Dimmer` | `position: number \| undefined`             | `on()` restores the last position, `off()` sets 0, `setPosition(position)` sets it, limited to `min` and `max` by the Miniserver |
-
-`Switch` covers virtual input switches, push button blocks and the switched light circuits of a `LightControllerV2`.
-`Dimmer` covers dimmer blocks, and the dimmed light circuits and master brightness of a `LightControllerV2`.
-`setPosition()` throws `RangeError` for `NaN` and infinite positions.
+`ControlCommand.command` and `toCommandString()` return the command as appended to `jdev/sps/io/<uuid>/`.
 
 ## Errors
 
