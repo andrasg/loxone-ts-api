@@ -12,7 +12,6 @@ interface LoxoneClientEvents {
   disconnected: (reason: string) => void;
   authenticated: () => void;
   ready: () => void;
-  error: (err: Error) => void;
   authenticationFailed: (err: LoxoneAuthError) => void;
   textMessage: (text: TextMessage) => void;
   fileMessage: (file: FileMessage) => void;
@@ -21,6 +20,8 @@ interface LoxoneClientEvents {
   textEvent: (event: LoxoneTextEvent) => void;
   dayTimerEvent: (event: LoxoneDayTimerEvent) => void;
   weatherEvent: (event: LoxoneWeatherEvent) => void;
+  tokenExpiring: (expiresAt: Date) => void;
+  tokenExpired: (expiredAt: Date) => void;
 }
 
 export default LoxoneClientEvents;

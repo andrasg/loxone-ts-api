@@ -11,7 +11,7 @@ abstract class LoxoneStateEvent extends LoxoneEvent {
   /** The state of the event, undefined if the structure file was not parsed or does not contain the UUID */
   readonly state: State | undefined;
 
-  constructor(binaryData: Buffer, offset: number, resolveState?: StateResolver) {
+  constructor(binaryData: Buffer, offset: number, resolveState?: (uuid: string) => State | undefined) {
     super(binaryData, offset);
     this.state = resolveState?.(this.uuid.stringValue);
   }

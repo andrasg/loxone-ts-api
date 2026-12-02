@@ -15,6 +15,23 @@ void test('the recording network adapter passes calls through and records them',
   t.after(async () => rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'recording.jsonl');
   const miniserver = new FakeMiniserver({ serialNr: '504F94123456', msInfo: { localUrl: '192.168.1.47' } });
+  miniserver.structureFile = {
+    lastModified: '2026-12-02 20:00:00',
+    msInfo: { serialNr: miniserver.serialNr, localUrl: '192.168.1.47' },
+    rooms: { room1: { name: 'Wohnzimmer', type: 0, color: '#ffffff' } },
+    cats: { category1: { name: 'Beleuchtung', type: 'lights', color: '#00ff00' } },
+    controls: {
+      light1: {
+        name: 'Deckenleuchte',
+        type: 'LightControllerV2',
+        uuidAction: 'action1',
+        room: 'room1',
+        cat: 'category1',
+        states: { active: 'state1' },
+        details: { luminance: 80 },
+      },
+    },
+  };
   const network = new FakeNetwork()
     .addHost('loxone.example.com', '203.0.113.10')
     .listen('203.0.113.10:80', miniserver, { local: false })
@@ -28,6 +45,7 @@ void test('the recording network adapter passes calls through and records them',
     networkAdapter: recorder,
   });
   await client.connect();
+  assert.deepEqual(await client.getStructureFile(), miniserver.structureFile);
   await client.disconnect();
 
   assert.equal(client.state, LoxoneClientState.disconnected);
@@ -50,7 +68,12 @@ void test('the recording network adapter passes calls through and records them',
   const structureHeader = entries.findIndex(
     (entry) => entry.type === 'wsEvent' && entry.event === 'message' && entry.binary && entry.message.encoding === 'base64' && Buffer.from(entry.message.data, 'base64')[1] === 1,
   );
-  assert.match(entries[structureHeader + 1].message.data, /"localUrl":"192.168.1.47"/);
+  const structurePayload = entries[structureHeader + 1];
+  assert.equal(structurePayload.type, 'wsEvent');
+  assert.equal(structurePayload.event, 'message');
+  assert.equal(structurePayload.binary, false);
+  assert.equal(structurePayload.message.encoding, 'utf8');
+  assert.deepEqual(JSON.parse(structurePayload.message.data), miniserver.structureFile);
   // closing after the client removed its listeners is recorded too
   assert.equal(entries.filter((entry) => entry.type === 'wsEvent' && entry.event === 'close').length, 2);
   assert.ok(entries.every((entry, i) => i === 0 || entry.t >= entries[i - 1].t));

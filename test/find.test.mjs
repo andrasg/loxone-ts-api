@@ -3,9 +3,9 @@ import { test } from 'node:test';
 
 import { AnsiLogger, LogLevel } from 'node-ansi-logger';
 
-import { LoxoneClient, LoxoneStateError, LoxoneClientState } from '../dist/index.js';
-import Auth from '../dist/Services/Auth.js';
-import WebSocketConnection from '../dist/Services/WebSocketConnection.js';
+import { LoxoneStateError } from '../dist/Errors/index.js';
+import { LoxoneClient, LoxoneClientState } from '../dist/index.js';
+import Connection from '../dist/Services/Connection.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
 const office = '00000002-0000-0000-0000000000000000';
@@ -51,20 +51,24 @@ function structureFile() {
   };
 }
 
-function createClient() {
-  return new LoxoneClient('127.0.0.1', 'user', 'pass', { logLevel: LogLevel.NONE });
+function createClient(ready = false) {
+  const client = new LoxoneClient('127.0.0.1', 'user', 'pass', { logLevel: LogLevel.NONE });
+  if (ready) {
+    Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+    Reflect.set(client, 'connection', Reflect.apply(Reflect.get(client, 'createConnection'), client, []));
+  }
+  return client;
 }
 
 function mockNetwork(t, data = structureFile()) {
-  t.mock.method(LoxoneClient.prototype, 'checkVersion', async () => Promise.resolve());
-  const connect = t.mock.method(WebSocketConnection.prototype, 'connect', async function () {
-    this.emit('connected');
+  const establish = t.mock.method(Connection.prototype, 'establish', async function () {
+    Reflect.set(this, '_url', new URL('ws://127.0.0.1'));
+    for (const phase of ['connected', 'authenticating', 'authenticated']) this.emit('phase', phase);
     return Promise.resolve();
   });
-  const authenticate = t.mock.method(Auth.prototype, 'authenticate', async () => Promise.resolve());
-  t.mock.method(WebSocketConnection.prototype, 'enableKeepAlive', () => null);
-  const fetch = t.mock.method(WebSocketConnection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data }));
-  return { connect, authenticate, fetch };
+  t.mock.method(Connection.prototype, 'activate', () => null);
+  const fetch = t.mock.method(Connection.prototype, 'sendUnencryptedFileCommand', async () => Promise.resolve({ data }));
+  return { establish, fetch };
 }
 
 /** @type {Array<[string, string[], string[]]>} */
@@ -167,8 +171,7 @@ for (const state of [LoxoneClientState.disconnected, LoxoneClientState.connectin
 
 void test('ready clients remain connected and reuse the parsed structure on subsequent finds', async (t) => {
   const network = mockNetwork(t);
-  const client = createClient();
-  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+  const client = createClient(true);
   const connect = t.mock.method(client, 'connect');
   const disconnect = t.mock.method(client, 'disconnect');
   const parse = t.mock.method(client, 'parseStructureFile');
@@ -188,8 +191,7 @@ void test('ready clients remain connected and reuse the parsed structure on subs
 void test('fetch failure rejects and leaves the connection open', async (t) => {
   const cause = new Error('Download failed');
   mockNetwork(t);
-  const client = createClient();
-  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+  const client = createClient(true);
   t.mock.method(client, 'getStructureFile', async () => Promise.reject(cause));
   const disconnect = t.mock.method(client, 'disconnect');
 
@@ -205,8 +207,7 @@ void test('parse failure rejects and leaves the connection open', async (t) => {
   const data = structureFile();
   data.controls[light].room = 'unknown-room';
   mockNetwork(t, data);
-  const client = createClient();
-  Reflect.set(Reflect.get(client, 'stateMachine'), '_current', LoxoneClientState.ready);
+  const client = createClient(true);
 
   await assert.rejects(client.find('*'), /Could not find room/);
 
@@ -217,14 +218,15 @@ void test('disconnect still cleans up if token invalidation fails', async (t) =>
   mockNetwork(t);
   const client = createClient();
   const cause = new Error('Token invalidation failed');
-  t.mock.method(Reflect.get(client, 'session').auth.tokenHandler, 'killToken', async () => Promise.reject(cause));
-  const cleanup = t.mock.method(WebSocketConnection.prototype, 'cleanupAfterDisconnectOrError');
+  t.mock.method(Connection.prototype, 'killToken', async () => Promise.reject(cause));
+  const close = t.mock.method(Connection.prototype, 'close');
   const log = t.mock.method(AnsiLogger.prototype, 'error', () => null);
 
   await client.connect();
   await client.disconnect();
 
-  assert.equal(cleanup.mock.callCount(), 1);
+  assert.ok(close.mock.callCount() >= 1);
+  assert.equal(Reflect.get(client, 'connection').isClosed, true);
   assert.equal(log.mock.callCount(), 1);
   assert.strictEqual(log.mock.calls[0].arguments[1], cause);
   assert.equal(client.state, LoxoneClientState.disconnected);

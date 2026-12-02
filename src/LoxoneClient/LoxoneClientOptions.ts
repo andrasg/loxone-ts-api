@@ -12,6 +12,32 @@ import type { LoxoneMfaCodeProvider } from '../Services/LoxoneMfaCodeProvider.js
  */
 type LoxoneTokenType = 'web' | 'app';
 
+/** Name of a log level, accepted besides the LogLevel enum of node-ansi-logger */
+type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
+
+const logLevels: Record<string, LogLevel> = {
+  'none': LogLevel.NONE,
+  '': LogLevel.NONE,
+  'fatal': LogLevel.FATAL,
+  'error': LogLevel.ERROR,
+  'warn': LogLevel.WARN,
+  'notice': LogLevel.NOTICE,
+  'info': LogLevel.INFO,
+  'debug': LogLevel.DEBUG,
+};
+
+/**
+ * Converts a log level name or LogLevel to a LogLevel
+ * @param {LogLevel | LogLevelName} level the log level or its name, case-insensitive
+ * @returns {LogLevel} the log level
+ * @throws {Error} when the level is not known
+ */
+function toLogLevel(level: LogLevel | LogLevelName): LogLevel {
+  const logLevel = typeof level === 'string' ? logLevels[level.trim().toLowerCase()] : undefined;
+  if (logLevel === undefined) throw new Error(`Invalid log level: ${level}`);
+  return logLevel;
+}
+
 /**
  * Options for configuring the LoxoneClient, all of them are optional
  */
@@ -24,8 +50,8 @@ interface LoxoneClientOptions {
   messageLogEnabled?: boolean;
   /** Whether to log all events even when using a UUID watch list, defaults to false */
   logAllEvents?: boolean;
-  /** The logging level for the LoxoneClient, defaults to LogLevel.INFO */
-  logLevel?: LogLevel;
+  /** The logging level for the LoxoneClient, a LogLevel or its name, e.g. 'debug', defaults to 'info' */
+  logLevel?: LogLevel | LogLevelName;
   /**
    * Logger to log to instead of creating one, e.g. to share it with the application. Its log level is only changed if
    * logLevel is set
@@ -64,7 +90,11 @@ interface LoxoneClientOptions {
 /**
  * The client options with the defaults applied
  */
-type ResolvedLoxoneClientOptions = Required<Omit<LoxoneClientOptions, 'logger' | 'mfaCodeProvider'>> & Pick<LoxoneClientOptions, 'mfaCodeProvider'>;
+type ResolvedLoxoneClientOptions = Required<Omit<LoxoneClientOptions, 'logger' | 'logLevel' | 'mfaCodeProvider'>> &
+  Pick<LoxoneClientOptions, 'mfaCodeProvider'> & {
+    /** The logging level for the LoxoneClient */
+    logLevel: LogLevel;
+  };
 
 /**
  * Applies the defaults to the client options and validates them
@@ -81,7 +111,7 @@ function resolveOptions(options: LoxoneClientOptions = {}): ResolvedLoxoneClient
     throw new Error(`Invalid commandTimeout '${String(commandTimeout)}', expected a positive number of milliseconds`);
   }
   return {
-    logLevel: options.logLevel ?? options.logger?.logLevel ?? LogLevel.INFO,
+    logLevel: options.logLevel === undefined ? (options.logger?.logLevel ?? LogLevel.INFO) : toLogLevel(options.logLevel),
     autoReconnectEnabled: options.autoReconnectEnabled ?? true,
     keepAliveEnabled: options.keepAliveEnabled ?? true,
     messageLogEnabled: options.messageLogEnabled ?? true,
@@ -98,5 +128,5 @@ function resolveOptions(options: LoxoneClientOptions = {}): ResolvedLoxoneClient
   };
 }
 
-export { resolveOptions };
-export type { LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions };
+export { resolveOptions, toLogLevel };
+export type { LogLevelName, LoxoneClientOptions, LoxoneTokenType, ResolvedLoxoneClientOptions };

@@ -1,5 +1,5 @@
 import type State from '../Structure/State.js';
-import UUID from '../WebSocketMessages/UUID.js';
+import UUID from '../Structure/UUID.js';
 
 abstract class LoxoneEvent {
   readonly uuid: UUID;

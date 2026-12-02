@@ -1,7 +1,8 @@
+import { LoxoneFileError } from '../Errors/LoxoneFileError.js';
 import { LoxoneTimeoutError } from '../Errors/LoxoneTimeoutError.js';
 import type FileMessage from '../WebSocketMessages/FileMessage.js';
 import type ParsedHeader from '../WebSocketMessages/ParsedHeader.js';
-import type TextMessage from '../WebSocketMessages/TextMessage.js';
+import TextMessage from '../WebSocketMessages/TextMessage.js';
 
 type CommandResponse = TextMessage | FileMessage | ParsedHeader;
 
@@ -75,7 +76,8 @@ class CommandChannel {
   }
 
   /**
-   * Resolves the oldest command waiting for a response echoing the control
+   * Resolves the oldest command waiting for a response echoing the control. A file request answered with text, e.g. 400
+   * for a missing file, is rejected.
    * @param {string} control The control echoed by the response
    * @param {TextMessage | ParsedHeader} response The response
    * @returns {boolean} true if a command was waiting for the response
@@ -83,7 +85,9 @@ class CommandChannel {
   resolve(control: string, response: TextMessage | ParsedHeader): boolean {
     const entry = this.pending.find((pending) => pending.keys.has(control));
     if (!entry) return false;
-    this.settle(entry).resolve(response);
+    const settled = this.settle(entry);
+    if (entry.kind === 'file' && response instanceof TextMessage) settled.reject(new LoxoneFileError(entry.command, response));
+    else settled.resolve(response);
     return true;
   }
 

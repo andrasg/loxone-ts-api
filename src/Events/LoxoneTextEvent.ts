@@ -1,5 +1,6 @@
-import UUID from '../WebSocketMessages/UUID.js';
-import LoxoneStateEvent, { type StateResolver } from './LoxoneStateEvent.js';
+import type State from '../Structure/State.js';
+import UUID from '../Structure/UUID.js';
+import LoxoneStateEvent from './LoxoneStateEvent.js';
 
 class LoxoneTextEvent extends LoxoneStateEvent {
   readonly typeName = LoxoneTextEvent.name;
@@ -7,7 +8,7 @@ class LoxoneTextEvent extends LoxoneStateEvent {
   readonly textLength: number;
   readonly text: string;
 
-  constructor(binaryData: Buffer, offset: number, resolveState?: StateResolver) {
+  constructor(binaryData: Buffer, offset: number, resolveState?: (uuid: string) => State | undefined) {
     super(binaryData, offset, resolveState);
 
     let position = offset;

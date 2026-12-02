@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ControlCommand, LoxoneStructure } from '../dist/index.js';
+import { ControlCommand, LoxoneStructure } from '../dist/Structure/index.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
 const light = '00000003-0000-0000-0000000000000000';

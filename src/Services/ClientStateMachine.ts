@@ -3,18 +3,36 @@ import { type AnsiLogger, nf, YELLOW } from 'node-ansi-logger';
 import { LoxoneStateError } from '../Errors/LoxoneStateError.js';
 import LoxoneClientState from '../LoxoneClient/LoxoneClientState.js';
 
+const S = LoxoneClientState;
+
+// the states an attempt in progress can be left for: retrying, failing, cancelled by a signal or disconnect()
+const LEAVE_ATTEMPT = [S.reconnecting, S.error, S.disconnected, S.disconnecting];
+
+/** The states each state can change to */
+const TRANSITIONS: Readonly<Record<LoxoneClientState, readonly LoxoneClientState[]>> = {
+  [S.disconnected]: [S.connecting, S.disconnecting],
+  [S.error]: [S.connecting, S.disconnecting],
+  [S.connecting]: [S.connected, ...LEAVE_ATTEMPT],
+  [S.reconnecting]: [S.connected, S.error, S.disconnected, S.disconnecting],
+  [S.connected]: [S.authenticating, ...LEAVE_ATTEMPT],
+  [S.authenticating]: [S.waitingForMfaCode, S.authenticated, ...LEAVE_ATTEMPT],
+  [S.waitingForMfaCode]: [S.authenticating, ...LEAVE_ATTEMPT],
+  [S.authenticated]: [S.ready, ...LEAVE_ATTEMPT],
+  [S.ready]: [S.reconnecting, S.disconnected, S.disconnecting],
+  [S.disconnecting]: [S.disconnected],
+};
+
 /**
- * The state of the client, notifying about changes
+ * The state of the client. Only the transitions in the table are allowed, each one is passed to the onTransition
+ * callback.
  */
 class ClientStateMachine {
-  private _current: LoxoneClientState = LoxoneClientState.disconnected;
-  private readonly log: AnsiLogger;
-  private readonly onChange: (state: LoxoneClientState) => void;
+  private _current: LoxoneClientState = S.disconnected;
 
-  constructor(log: AnsiLogger, onChange: (state: LoxoneClientState) => void) {
-    this.log = log;
-    this.onChange = onChange;
-  }
+  constructor(
+    private readonly log: AnsiLogger,
+    private readonly onTransition: (from: LoxoneClientState, to: LoxoneClientState) => void,
+  ) {}
 
   /**
    * The current state
@@ -25,14 +43,26 @@ class ClientStateMachine {
   }
 
   /**
-   * Changes the state, notifying if it differs from the current one
-   * @param {LoxoneClientState} state The new state
+   * Whether the current state can change to a state
+   * @param {LoxoneClientState} to The new state
+   * @returns {boolean} true if the transition is allowed, or the state is the current one
    */
-  set(state: LoxoneClientState): void {
-    if (this._current === state) return;
-    this._current = state;
-    this.log.info(`State changed to: ${YELLOW}${state}${nf}`);
-    this.onChange(state);
+  canTransition(to: LoxoneClientState): boolean {
+    return this._current === to || TRANSITIONS[this._current].includes(to);
+  }
+
+  /**
+   * Changes the state, does nothing if it is the current one
+   * @param {LoxoneClientState} to The new state
+   * @throws {LoxoneStateError} if the current state cannot change to the new state
+   */
+  transition(to: LoxoneClientState): void {
+    const from = this._current;
+    if (from === to) return;
+    if (!TRANSITIONS[from].includes(to)) throw new LoxoneStateError(`Illegal state transition from ${from} to ${to}`, from);
+    this._current = to;
+    this.log.info(`State changed to: ${YELLOW}${to}${nf}`);
+    this.onTransition(from, to);
   }
 
   /**

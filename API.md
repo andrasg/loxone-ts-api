@@ -2,16 +2,15 @@
 
 ## Imports
 
-The package root exports everything below except the network adapters. The subpaths group the exports by area:
+Each export has a single import path, the subpath of its area:
 
-| Import from               | Exports                                                                                                                                                     |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, client options and events types, MFA code providers, and the exports of `errors`, `events`, `structure` and `messages` |
-| `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError`                                |
-| `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                        |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `ControlCommand`, `State`, `Room`, `Category`, and the structure file types                                                   |
-| `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`, `UUID`                                                                                                                        |
-| `loxone-ts-api/network`   | `NetworkAdapter`, `NodeNetworkAdapter`, `RecordingNetworkAdapter`                                                                                           |
+| Import from               | Exports                                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, the client options, events and log level types, and the MFA code providers                                                     |
+| `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAbortError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneFileError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError` |
+| `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                                |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `ControlCommand`, `State`, `Room`, `Category`, `UUID`, and the structure file types                                                   |
+| `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`                                                                                                                                        |
 
 Other files in `dist` can't be imported. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler` in `tsconfig.json`.
 
@@ -35,7 +34,7 @@ classDiagram
     +controls
     +states
     +rooms
-    +connect(existingToken)
+    +connect(options)
     +disconnect(options)
     +enableUpdates()
     +control(uuid, command)
@@ -46,38 +45,53 @@ classDiagram
     +addUuidToWatchList(uuid)
     +removeUuidFromWatchList(uuid)
   }
-  class Session {
+  class Connection {
     <<internal>>
-    connect(url)
-    authenticate(existingToken, otpCode)
-    dispose(reason)
-  }
-  class Auth {
-    <<internal>>
-    authenticate(url, existingToken, otpCode)
-    getUserKey()
-  }
-  class TokenHandler {
-    <<internal>>
-    token
-    acquireToken(otpCode)
+    establish(target, options)
+    activate()
     refreshToken()
-    authenticateWithToken(token)
-    authenticateWithPersistedToken()
     killToken()
+    sendCommand(command)
+    close(reason)
+    closed
+  }
+  class KeyExchange {
+    <<internal>>
+    exchange(transport)
+  }
+  class TokenCommands {
+    <<internal>>
+    acquireToken(password, otpCode)
+    authenticateWithToken(token)
+    refreshToken(token)
+    killToken(token)
+  }
+  class TokenRefresher {
+    <<internal>>
+    start()
+    stop()
+  }
+  class TokenCache {
+    <<internal>>
+    current
+    identify(serialNr)
+    find()
+    save(token, renewed)
+    discard()
   }
   class TokenStore {
     <<internal>>
+    identify(serialNr)
     load()
     save(token, validUntil)
     remove()
   }
-  class WebSocketConnection {
+  class WebSocketTransport {
     <<internal>>
-    connect(url)
+    open(url, options)
     close(reason)
     sendEncryptedTextCommand(command)
-    enableKeepAlive()
+    startKeepAlive()
   }
   class MessageDecoder {
     <<internal>>
@@ -119,29 +133,37 @@ classDiagram
     +parentControl
     +latestEvent
   }
-  class AutoReconnect {
-    <<internal>>
-  }
   class ClientStateMachine {
     <<internal>>
+    transition(state)
   }
   class MfaLoginFlow {
     <<internal>>
+    requestCode(error, previous, signal)
+  }
+  class Backoff {
+    <<internal>>
+    next()
+    reset()
   }
 
-  LoxoneClient *-- Session : new one per connect
+  LoxoneClient *-- "0..2" Connection : new one per attempt, the current one and the local upgrade
   LoxoneClient *-- EventDispatcher
   LoxoneClient *-- LoxoneStructure
-  LoxoneClient *-- AutoReconnect
   LoxoneClient *-- ClientStateMachine
+  LoxoneClient *-- Backoff : between attempts
+  LoxoneClient *-- TokenCache
   LoxoneClient *-- MfaLoginFlow
-  Session *-- WebSocketConnection
-  Session *-- Auth
-  Auth *-- TokenHandler
-  TokenHandler ..> WebSocketConnection : sends commands
-  TokenHandler ..> TokenStore : if persistence is enabled
-  WebSocketConnection *-- MessageDecoder
-  WebSocketConnection *-- CommandChannel
+  TokenCache ..> TokenStore : if persistence is enabled
+  Connection *-- "1..*" WebSocketTransport : one per authentication round
+  Connection *-- KeyExchange
+  Connection *-- TokenRefresher
+  Connection ..> TokenCommands : authenticates with
+  Connection ..> TokenCache : finds and saves the token
+  Connection ..> MfaLoginFlow : asks for a login code
+  TokenCommands ..> WebSocketTransport : sends commands
+  WebSocketTransport *-- MessageDecoder
+  WebSocketTransport *-- CommandChannel
   EventDispatcher ..> LoxoneStructure
   EventDispatcher ..> State : sets latestEvent
   LoxoneStructure *-- "*" Control
@@ -150,7 +172,7 @@ classDiagram
   LoxoneClient ..> ControlCommand : sends via control()
 ```
 
-Events flow from `WebSocketConnection` through `LoxoneClient` and `EventDispatcher` to the client's events. `MessageDecoder` resolves the `State` of each value and text event from `LoxoneStructure`.
+Each connection attempt is a `Connection` that owns everything it needs: its websockets, key exchange, authentication and token refresh. It cleans them up when it fails or closes, and is never reused. `LoxoneClient` only orchestrates: it runs one attempt after another, waiting with a backoff in between, keeps the token in a `TokenCache` that every attempt reuses, and derives its state from the attempt through `ClientStateMachine`, which rejects illegal transitions. Events flow from the current `Connection`'s `WebSocketTransport` through `LoxoneClient` and `EventDispatcher` to the client's events. `MessageDecoder` resolves the `State` of each value and text event from `LoxoneStructure`.
 
 ### Events and errors
 
@@ -186,7 +208,9 @@ classDiagram
   LoxoneError <|-- LoxoneStateError
   LoxoneError <|-- LoxoneTimeoutError
   LoxoneError <|-- LoxoneControlError
+  LoxoneError <|-- LoxoneFileError
   LoxoneError <|-- UnsupportedFirmwareError
+  LoxoneError <|-- LoxoneAbortError
 ```
 
 See [Errors](#errors) for when each error is thrown.
@@ -215,7 +239,7 @@ Key entrypoint to the module.
 | clientOptions.keepAliveEnabled        | optional parameter to override the default behavior of enabling a 15 second keepalive                                                                                                |
 | clientOptions.messageLogEnabled       | optional parameter to override the default behavior of enabling a logging of messages and responses                                                                                  |
 | clientOptions.logAllEvents            | optional parameter to log all value and text update events to the console                                                                                                            |
-| clientOptions.logLevel                | optional log level, defaults to the level of `clientOptions.logger`, or `LogLevel.INFO`                                                                                              |
+| clientOptions.logLevel                | optional log level, a `LogLevel` of `node-ansi-logger` or its name, e.g. `'debug'`, defaults to the level of `clientOptions.logger`, or `'info'`                                     |
 | clientOptions.logger                  | optional `AnsiLogger` to log to instead of a logger created by the client, its level is only changed when `clientOptions.logLevel` is set                                            |
 | clientOptions.maintainLatestEvents    | optional parameter to override the default behavior of maintaining the latest event for each control                                                                                 |
 | clientOptions.clientUuid              | optional parameter to override the default client UUID of '11fecda8-c89a-48fb-8209-45ed851e81c7' used during authentication                                                          |
@@ -243,14 +267,14 @@ const client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass', { preferLoc
 await client.connect();
 ```
 
-After authenticating and enabling keepalive, `connect()`:
+After authenticating, `connect()`:
 
 1. Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (`local` in `jdev/cfg/apiKey`). Otherwise the address the client connected to decides: it is remote unless it is a private IP address (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7) or a loopback address. The IP address is taken from the URL, from a CloudDNS hostname such as `192-168-1-47.{snr}.dyndns.loxonecloud.com`, or from DNS for other hostnames. A hostname that does not resolve counts as remote. As the Miniserver also reports `local` as `false` for clients in another subnet, e.g. via VPN, a private address is never switched away from.
 1. Downloads the structure file, available as `client.structureFile` afterwards, and reads the local address from `msInfo.localUrl`.
 1. Opens a new connection to the local address and authenticates with the current token, without needing the password or a login code. A Gen.1 Miniserver is connected to via http. A Gen.2 Miniserver is connected to via https, using the CloudDNS hostname of the local IP address, which its certificate is valid for, and the port in `localUrl`. The connection has 5 seconds to open.
 1. On success, closes the remote connection and continues on the local one. Otherwise stays on the remote connection.
 
-The client stays in the `authenticated` state meanwhile and emits `ready` once done, the remote connection is closed without emitting `disconnected`. A reconnect starts over from the configured address and switches again.
+The client stays in the `authenticated` state meanwhile and emits `ready` once done, the remote connection is closed without emitting `disconnected`. The local connection only uses the token: a rejected token keeps the remote connection, and the token is not discarded. A reconnect starts over from the configured address and switches again.
 
 The outcome is logged:
 
@@ -279,35 +303,44 @@ Connecting to the local address can fail when the client is not in the Miniserve
 
 ## `LoxoneClient.connect()`
 
-Initiates the connection to the Loxone Miniserver, negotiates session keys and encryption parameters, as well as attempts token authentication.
+Connects and authenticates, and resolves once the client is `ready`. Calling it while connecting returns the same pending result, calling it while `ready` resolves right away.
 
-Goes through the following sequence
+Every attempt runs in a new connection, which:
 
-1. Wire up events so LoxoneClient starts emitting connection and Loxone related events
-1. Checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 sets the state to `error` and rejects without reconnecting automatically
-1. Connects the WebSocket connection
-1. Performs key exchange and authentication, and schedules automatic token refresh
-1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`)
+1. Resolves the address and checks the Loxone Miniserver generation and firmware version. Firmware older than 11.2 fails without retrying
+1. Opens the WebSocket and exchanges the session key
+1. Authenticates with the token: the one passed to `connect()`, else the one acquired by a previous attempt of this client, else the persisted one. A token rejected as invalid is discarded and a new one is acquired with the password, a token requiring a password change fails without trying the password. A login code is asked for if Multi-Factor Authentication requires one, see the [README](README.md#multi-factor-authentication)
 1. Switches to the local address if `clientOptions.preferLocalConnection` is set and the connection is remote, see [Switching to the local address](#switching-to-the-local-address)
+1. Enables keepalive (unless disabled by `clientOptions.keepAliveEnabled`) and schedules the automatic token refresh
+
+A failed attempt closes everything it opened. When the connection fails or drops later on, and `clientOptions.autoReconnectEnabled` is set (the default), a new attempt is made after a backoff, starting at about a second and doubling up to 30 seconds, reset once ready. The state is `reconnecting` meanwhile. Reconnecting reuses the token, so no login code is needed again.
 
 ### Parameters
 
 ```ts
-async connect(existingToken?: string): Promise<void>
+async connect(options?: ConnectOptions): Promise<void>
+
+interface ConnectOptions {
+  token?: string;
+  signal?: AbortSignal;
+}
 ```
 
-| parameter     | description                                                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| existingToken | if supplied, uses the supplied token instead of acquiring a new one. If omitted and token persistence is enabled, the persisted token is used when valid |
+| parameter      | description                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| options.token  | a previously issued token to authenticate with. If omitted, the token of a previous connection or, with token persistence, the persisted token is used when valid |
+| options.signal | cancels connecting. Only effective until the client is `ready`, use `disconnect()` afterwards                                                                     |
 
 ### Errors
 
-Rejects, after setting the state to `error`, when retrying can't succeed, auto-reconnect is paused then:
+Rejects, after setting the state to `error`, when retrying can't succeed. Nothing is retried until `connect()` is called again:
 
 - `LoxoneAuthError` when the Miniserver rejects authentication with a kind other than `failed`, e.g. wrong credentials, also emitted via `authenticationFailed`
 - `UnsupportedFirmwareError` when the firmware is older than 11.2
 
-Other failures, e.g. an unreachable Miniserver, set the state to `error` and resolve. They are retried in the background when auto-reconnect is enabled, follow `stateChanged` or the `ready` event.
+Other failures, e.g. an unreachable Miniserver, are retried until the client is ready. Without auto-reconnect, `connect()` rejects with the error of the first attempt instead.
+
+Rejects with `LoxoneAbortError` when connecting is cancelled by `options.signal` or `disconnect()`, the state is `disconnected` then. Its `cause` is the abort reason.
 
 ## `LoxoneClient.disconnect()`
 
@@ -316,12 +349,14 @@ Disconnects the connection and cleans up internal states.
 ### Parameters
 
 ```ts
-async disconnect(options?: { killToken?: boolean })
+async disconnect(options?: DisconnectOptions): Promise<void>
 ```
 
-| parameter         | description                                                                                                                                        |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` when token persistence is enabled, `true` otherwise |
+Stops connecting or reconnecting, so a pending `connect()` rejects with `LoxoneAbortError`, kills the token if requested and closes the connection.
+
+| parameter         | description                                                                                                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` when token persistence is enabled or the token in use was passed to `connect({ token })`, `true` otherwise |
 
 ## `LoxoneClient.getStructureFile()`
 
@@ -393,7 +428,7 @@ async sendFileCommand(filename: string, timeoutOverride = clientOptions.commandT
 
 ### Returns
 
-`FileMessage` object with the file contents, or an exception.
+`FileMessage` object with the file contents. Rejects with `LoxoneFileError` when the Miniserver answers with text instead of the file, e.g. 400 for a missing file: see `error.filename` and `error.response`.
 
 ## `LoxoneClient.control()`
 
@@ -438,7 +473,8 @@ only logged errors and resolved. Callers must now handle their rejected promises
 The successful return type remains `Promise<TextMessage>`.
 
 ```ts
-import { LoxoneClient, LoxoneControlError } from 'loxone-ts-api';
+import { LoxoneClient } from 'loxone-ts-api';
+import { LoxoneControlError } from 'loxone-ts-api/errors';
 
 try {
   await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
@@ -505,21 +541,23 @@ await client.control(control.uuidAction, control.command('on'));
 
 ## Errors
 
-All errors thrown by the client extend the named export `LoxoneError`. Public methods reject with them as is,
+All errors thrown by the client extend `LoxoneError`, exported by `loxone-ts-api/errors`. Public methods reject with them as is,
 other failures are rejected with an `Error` whose message describes the operation, e.g.
 `"Could not enable updates: ..."`, and whose `cause` is the original failure.
 
 | error                      | thrown when                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | `LoxoneStateError`         | the client is not in a state the method can be called in, `error.state` holds the state     |
+| `LoxoneAbortError`         | `connect()` is cancelled by its `signal` or `disconnect()`, `error.cause` is the reason     |
 | `LoxoneTimeoutError`       | the Miniserver does not answer a command in time, see `error.command` and `error.timeoutMs` |
 | `LoxoneControlError`       | `control()` is answered with a code other than 200 or the value `"0"`                       |
+| `LoxoneFileError`          | `sendFileCommand()` is answered with text instead of the file, e.g. 400 for a missing file  |
 | `LoxoneAuthError`          | the Miniserver rejects authentication, also emitted via `authenticationFailed`              |
 | `UnsupportedFirmwareError` | the firmware of the Miniserver is older than 11.2                                           |
 
 ## `LoxoneClient.setLogLevel()`
 
-Sets the log level. Defaults to `clientOptions.logLevel`, the level of `clientOptions.logger`, or `LogLevel.INFO`.
+Sets the log level. Defaults to `clientOptions.logLevel`, the level of `clientOptions.logger`, or `'info'`.
 
 ### Parameters
 
@@ -575,7 +613,7 @@ async checkToken(token?: string): Promise<void>
 
 ## `LoxoneClient.refreshToken()`
 
-Refreshes the active token if it is still valid. If not, attempts to acquire a new one.
+Refreshes the active token if it is still valid. If not, attempts to acquire a new one. A token passed to `connect({ token })` remains managed by the caller after an explicit refresh: it is not refreshed automatically and `disconnect()` does not kill it by default.
 
 ### Parameters
 

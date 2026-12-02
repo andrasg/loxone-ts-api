@@ -1,9 +1,9 @@
-import UUID from '../WebSocketMessages/UUID.js';
 import Category from './Category.js';
 import Control from './Control.js';
 import Room from './Room.js';
 import State from './State.js';
 import type { StructureFile, StructureFileControl } from './StructureFile.js';
+import UUID from './UUID.js';
 
 interface LoxoneFindResult {
   controls: Control[];

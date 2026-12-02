@@ -1,4 +1,4 @@
-import type UUID from '../WebSocketMessages/UUID.js';
+import type UUID from './UUID.js';
 
 class Room {
   uuid: UUID;

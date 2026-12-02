@@ -28,3 +28,19 @@ void test('options are validated and defaulted', () => {
   assert.equal(options.autoReconnectEnabled, true);
   assert.equal(options.tokenType, 'web');
 });
+
+void test('log levels are accepted by name or LogLevel, in the options and setLogLevel', () => {
+  const client = new LoxoneClient('127.0.0.1', 'user', 'pass', { logLevel: 'debug' });
+  assert.equal(client.options.logLevel, LogLevel.DEBUG);
+  assert.equal(Reflect.get(client, 'log').logLevel, LogLevel.DEBUG);
+
+  // oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- names are case-insensitive
+  client.setLogLevel(' Warn ');
+  assert.equal(Reflect.get(client, 'log').logLevel, LogLevel.WARN);
+  client.setLogLevel(LogLevel.NONE);
+  assert.equal(Reflect.get(client, 'log').logLevel, LogLevel.NONE);
+
+  assert.throws(() => Reflect.construct(LoxoneClient, ['127.0.0.1', 'user', 'pass', { logLevel: 'verbose' }]), /Invalid log level: verbose/);
+  // oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- invalid on purpose
+  assert.throws(() => client.setLogLevel('verbose'), /Invalid log level: verbose/);
+});

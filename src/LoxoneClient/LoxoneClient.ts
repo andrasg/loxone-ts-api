@@ -1,59 +1,115 @@
 import { EventEmitter } from 'node:events';
 
-import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
+import { AnsiLogger, type LogLevel, TimestampFormat } from 'node-ansi-logger';
 
-import { LoginCodeRequestAborted } from '../Errors/LoginCodeRequestAborted.js';
+import { LoxoneAbortError } from '../Errors/LoxoneAbortError.js';
 import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
 import { LoxoneControlError } from '../Errors/LoxoneControlError.js';
 import { LoxoneError } from '../Errors/LoxoneError.js';
 import { UnsupportedFirmwareError } from '../Errors/UnsupportedFirmwareError.js';
 import EventDispatcher from '../Events/EventDispatcher.js';
 import type LoxoneClientEvents from '../LoxoneClient/LoxoneClientEvents.js';
-import { type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions } from '../LoxoneClient/LoxoneClientOptions.js';
+import { type LogLevelName, type LoxoneClientOptions, type ResolvedLoxoneClientOptions, resolveOptions, toLogLevel } from '../LoxoneClient/LoxoneClientOptions.js';
 import LoxoneClientState from '../LoxoneClient/LoxoneClientState.js';
-import { resolveBaseUrl } from '../Network/AddressResolver.js';
-import Auth from '../Services/Auth.js';
-import AutoReconnect from '../Services/AutoReconnect.js';
+import Backoff, { abortable, sleep } from '../Services/Backoff.js';
 import ClientStateMachine from '../Services/ClientStateMachine.js';
-import MfaLoginFlow, { type LoginCode } from '../Services/MfaLoginFlow.js';
-import { fetchMiniserverInfo, type MiniserverInfo } from '../Services/MiniserverInfo.js';
-import Session, { type SessionFactory } from '../Services/Session.js';
+import Connection, { type ConnectionDependencies, type ConnectionPhase } from '../Services/Connection.js';
+import MfaLoginFlow from '../Services/MfaLoginFlow.js';
+import TokenCache from '../Services/TokenCache.js';
+import { tokenExpiry } from '../Services/TokenCommands.js';
 import TokenStore from '../Services/TokenStore.js';
-import WebSocketConnection from '../Services/WebSocketConnection.js';
 import type Control from '../Structure/Control.js';
 import ControlCommand from '../Structure/ControlCommand.js';
 import LoxoneStructure, { type ControlDescription, type LoxoneFindResult } from '../Structure/LoxoneStructure.js';
 import type Room from '../Structure/Room.js';
 import type State from '../Structure/State.js';
 import type { StructureFile } from '../Structure/StructureFile.js';
+import UUID from '../Structure/UUID.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
 import { buildLocalUrl, isLocalUrl } from '../Utils/LocalAddress.js';
 import type FileMessage from '../WebSocketMessages/FileMessage.js';
 import type TextMessage from '../WebSocketMessages/TextMessage.js';
-import UUID from '../WebSocketMessages/UUID.js';
 
 // time the local connection has to open in, before staying on the remote one
 const LOCAL_CONNECT_TIMEOUT_MS = 5000;
 
-export type LogLevelName = 'none' | 'fatal' | 'error' | 'warn' | 'notice' | 'info' | 'debug';
+const S = LoxoneClientState;
 
-class LoxoneClient extends EventEmitter {
-  private session: Session;
-  // creates a session, e.g. for the local connection replacing the remote one
-  private readonly createSession: SessionFactory;
+/** Options of LoxoneClient.connect() */
+export interface ConnectOptions {
+  /**
+   * A previously issued token to authenticate with, instead of the cached or persisted one. Its lifetime is managed by
+   * the caller: it is not refreshed automatically and tokenExpiring is emitted before expiry, while tokenExpired is
+   * emitted for all tokens. Explicit refreshToken() preserves caller ownership, and disconnect() does not kill the
+   * supplied token by default.
+   */
+  token?: string;
+  /** Cancels connecting, until the client is ready */
+  signal?: AbortSignal;
+}
+
+/** Options of LoxoneClient.disconnect() */
+export interface DisconnectOptions {
+  /**
+   * Whether to kill (invalidate) the token and remove it from the token store, defaults to false when token
+   * persistence is enabled or the token in use was supplied to connect(), and true otherwise
+   */
+  killToken?: boolean;
+}
+
+type EventArgs = { [K in keyof LoxoneClientEvents]: Parameters<LoxoneClientEvents[K]> };
+
+type LoopPhase = 'connecting' | 'reconnecting' | 'connected';
+
+// the connection loop started by connect(), until it fails, is cancelled or the connection drops without auto-reconnect
+interface ConnectLoop {
+  // cancels the loop
+  controller: AbortController;
+  // settled when the client gets ready, or connecting fails or is cancelled
+  ready: PromiseWithResolvers<void>;
+  // settled when the loop ends
+  done: Promise<void>;
+}
+
+function createWaiter(): PromiseWithResolvers<void> {
+  const waiter: PromiseWithResolvers<void> = Promise.withResolvers();
+  // the waiter may have no listener, e.g. when reconnecting after the connection dropped
+  waiter.promise.catch(() => {
+    /* handled by connect() */
+  });
+  return waiter;
+}
+
+function isRetryable(error: unknown): boolean {
+  if (error instanceof UnsupportedFirmwareError) return false;
+  if (error instanceof LoxoneAuthError) return error.retryable;
+  return true;
+}
+
+const PHASE_STATES: Record<ConnectionPhase, LoxoneClientState> = {
+  connecting: S.connecting,
+  connected: S.connected,
+  authenticating: S.authenticating,
+  waitingForMfaCode: S.waitingForMfaCode,
+  authenticated: S.authenticated,
+};
+
+class LoxoneClient extends EventEmitter<EventArgs> {
   private readonly address: string;
-  private readonly username: string;
-  private baseUrl: URL | undefined;
   private readonly log: AnsiLogger;
-  // reported by the Miniserver when connecting
-  private miniserver: MiniserverInfo | undefined;
-  private wiredConnection: WebSocketConnection | undefined;
   private readonly stateMachine: ClientStateMachine;
   private readonly structure = new LoxoneStructure();
   private readonly events: EventDispatcher;
-  private autoReconnect: AutoReconnect;
-  private enableUpdatesRequested = false;
+  private readonly username: string;
+  private readonly password: string;
+  private readonly tokens: TokenCache;
   private readonly mfa: MfaLoginFlow;
+  // the connection commands are sent over, once authenticated
+  private connection: Connection | undefined;
+  private baseUrl: URL | undefined;
+  private loop: ConnectLoop | undefined;
+  private enableUpdatesRequested = false;
+  private disconnecting: Promise<void> | undefined;
 
   /** The structure file (LoxAPP3.json), set by getStructureFile() or assigned to parse a cached copy */
   public structureFile: StructureFile | undefined = undefined;
@@ -71,21 +127,19 @@ class LoxoneClient extends EventEmitter {
    * @returns {string | undefined} the token, undefined if the client did not acquire one
    */
   public get token(): string | undefined {
-    return this.session.auth.tokenHandler.token;
+    return this.tokens.current?.token;
   }
   /**
    * The time the token in use expires at
    * @returns {Date | undefined} the expiry, undefined if the client did not acquire a token
    */
   public get tokenValidUntil(): Date | undefined {
-    return this.session.auth.tokenHandler.validUntilDateUTC;
-  }
-  private get webSocketConnection(): WebSocketConnection {
-    return this.session.connection;
+    const validUntil = this.tokens.current?.validUntil;
+    return validUntil === undefined ? undefined : tokenExpiry(validUntil);
   }
   // Gen.2 Miniservers support https, commands do not need to be encrypted
   private get isGen2(): boolean {
-    return this.miniserver?.isGen2 ?? false;
+    return this.connection?.isGen2 ?? false;
   }
   /**
    * A mapping of control UUIDs to Controls, filled by parseStructureFile()
@@ -120,7 +174,6 @@ class LoxoneClient extends EventEmitter {
   constructor(address: string, username: string, password: string, clientOptions: LoxoneClientOptions = {}) {
     super();
     const options = resolveOptions(clientOptions);
-
     this.log =
       clientOptions.logger ??
       new AnsiLogger({
@@ -128,138 +181,278 @@ class LoxoneClient extends EventEmitter {
         logTimestampFormat: TimestampFormat.TIME_MILLIS,
         logLevel: options.logLevel,
       });
-    if (clientOptions.logger && clientOptions.logLevel !== undefined) this.log.logLevel = clientOptions.logLevel;
-    this.stateMachine = new ClientStateMachine(this.log, (state) => this.emit('stateChanged', state));
+    if (clientOptions.logger && clientOptions.logLevel !== undefined) this.log.logLevel = options.logLevel;
+    this.stateMachine = new ClientStateMachine(this.log, (_from, to) => this.onTransition(to));
     this.address = address;
-    this.username = username;
-    const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, address, username, options.tokenType) : undefined;
-    this.createSession = (): Session => {
-      const connection = new WebSocketConnection(this.log, options.commandTimeout, options.messageLogEnabled, options.networkAdapter, (uuid) => this.structure.states.get(uuid));
-      return new Session(connection, new Auth(this.log, connection, username, password, options, tokenStore));
-    };
-    this.session = this.createSession();
-    this.autoReconnect = new AutoReconnect(async (token) => this.connect(token), this.log, options.autoReconnectEnabled);
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
+    const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, username, options.tokenType) : undefined;
+    this.tokens = new TokenCache(this.log, tokenStore);
+    this.username = username;
+    this.password = password;
     this.mfa = new MfaLoginFlow(options.mfaCodeProvider, this.log, address, username);
   }
 
   /**
-   * Initiates connection and triggers authentication
-   * @param {string} existingToken (optional) previously issued token to authenticate with. When omitted and token
-   * persistence is enabled, the persisted token is used if still valid, otherwise a new token is acquired.
-   * Other failures are logged and retried in the background when auto-reconnect is enabled, see the state.
+   * Connects and authenticates, resolving once the client is ready. Failures that may be transient, e.g. the
+   * Miniserver being unreachable, are retried with an increasing delay when auto-reconnect is enabled, also after the
+   * connection drops later on. Calling it while connecting returns the same pending result.
+   * @param {ConnectOptions} [options] (optional) token to authenticate with and signal cancelling connecting. Without a
+   * token, the token acquired by a previous connection or the persisted one is used if still valid, otherwise a new one
+   * is acquired with the password.
    * @throws {LoxoneAuthError} If the Miniserver rejects authentication and retrying would fail, e.g. wrong credentials
    * @throws {UnsupportedFirmwareError} If the Miniserver firmware is older than 11.2
+   * @throws {LoxoneAbortError} If connecting is cancelled by the signal or disconnect()
+   * @throws {Error} If connecting fails while auto-reconnect is disabled
+   * @returns {Promise<void>} resolves once the client is ready
    */
-  async connect(existingToken?: string): Promise<void> {
-    if (!this.stateMachine.is(LoxoneClientState.disconnected, LoxoneClientState.error)) {
-      this.log.warn('Not in disconnected or error state, ignoring connect call');
-      return;
-    }
-    this.autoReconnect.resume();
-    if (this.autoReconnect.autoReconnectingInProgress) {
-      this.setState(LoxoneClientState.reconnecting);
-    } else {
-      this.setState(LoxoneClientState.connecting);
-    }
-
+  async connect(options: ConnectOptions = {}): Promise<void> {
+    const { token, signal } = options;
+    if (this.stateMachine.is(S.ready)) return;
+    if (this.disconnecting) await this.disconnecting;
+    const loop = this.loop ?? this.startLoop(token);
+    const ready = loop.ready.promise;
+    if (!signal) return ready;
+    // the signal only cancels this loop while it is connecting
+    const onAbort = (): void => {
+      if (this.loop === loop && !this.stateMachine.is(S.ready)) loop.controller.abort(signal.reason);
+    };
+    if (signal.aborted) onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
     try {
-      // 1. pass through events
-      this.wireUpEvents();
-
-      // 2. resolve the configured address into a base URL
-      this.baseUrl = await resolveBaseUrl(this.address, this.options.networkAdapter);
-      if (this.address !== this.baseUrl.origin) this.log.info(`Resolved address '${this.address}' to ${this.baseUrl.origin}`);
-
-      // 3. check version and https
-      await this.checkVersion();
-
-      // 4. create websocket connection and connect
-      // 5. perform auth, repeated on a new connection with a login code if Multi-Factor Authentication requires it
-      let loginCode: LoginCode | undefined;
-      for (;;) {
-        await this.session.connect(this.baseUrl);
-        // the connection sending the login code keeps the waitingForMfaCode state
-        if (loginCode === undefined) {
-          this.log.info('Connected');
-          this.setState(LoxoneClientState.connected);
-          this.setState(LoxoneClientState.authenticating);
-        } else {
-          this.log.info('Connected to send the login code');
-        }
-        try {
-          // Attempt to authenticate with the existing token and the provided login code (if any)
-          await this.session.authenticate(existingToken, loginCode?.otpCode);
-          break;
-        } catch (error: unknown) {
-          // throw non-MFA errors immediately and handle outside
-          if (!(error instanceof LoxoneAuthError) || !error.awaitsLoginCode) throw error;
-          if (!this.mfa.hasProvider()) {
-            const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
-            throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
-          }
-          // clean up for waiting for the MFA code
-          this.autoReconnect.suspend();
-          this.webSocketConnection.close('Multi-Factor Authentication login code required');
-          this.setState(LoxoneClientState.waitingForMfaCode);
-          // request the login code from the MFA provider
-          loginCode = await this.mfa.requestCode(error, loginCode);
-          this.autoReconnect.resume();
-        }
-      }
-      // Authentication successful
-      this.setState(LoxoneClientState.authenticated);
-      this.log.info('Authenticated');
-      this.emit('authenticated');
-
-      // 6. enable keep-alive
-      if (this.options.keepAliveEnabled) {
-        this.webSocketConnection.enableKeepAlive();
-      }
-
-      // 7. switch to the local address when connected remotely
-      if (this.options.preferLocalConnection) {
-        this.log.info('Discovering if local connection is available');
-        await this.trySwitchToLocal();
-        // disconnected meanwhile, reconnecting is up to the disconnect handling
-        if (!this.stateMachine.is(LoxoneClientState.authenticated)) return;
-      }
-
-      // 8. we're ready
-      this.setState(LoxoneClientState.ready);
-      this.log.info('LoxoneClient is ready to receive commands');
-      this.emit('ready');
-
-      // 9. re-enable updates if this is a reconnect and they were enabled before
-      if (this.enableUpdatesRequested) {
-        this.log.info('Re-enabling binary updates after reconnect');
-        await this.enableUpdates();
-      }
-    } catch (error: unknown) {
-      if (error instanceof LoginCodeRequestAborted) {
-        this.log.info('Stopped waiting for the login code, as the client was disconnected');
-        return;
-      }
-      this.log.error(`Could not connect: ${describeError(error)}`, error);
-      this.setState(LoxoneClientState.error);
-      if (error instanceof UnsupportedFirmwareError) {
-        this.log.error('Not reconnecting automatically, as the firmware needs to be updated');
-        this.autoReconnect.suspend();
-        throw error;
-      }
-      if (error instanceof LoxoneAuthError) {
-        this.emit('authenticationFailed', error);
-        if (!error.retryable) {
-          this.log.error('Not reconnecting automatically, as retrying authentication would fail');
-          this.autoReconnect.suspend();
-          throw error;
-        }
-      }
-      await this.autoReconnect.startAutoReconnect(existingToken);
+      return await ready;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
     }
   }
 
+  private startLoop(token: string | undefined): ConnectLoop {
+    if (token) this.tokens.use(token);
+    this.stateMachine.transition(S.connecting);
+    const loop: ConnectLoop = { controller: new AbortController(), ready: createWaiter(), done: Promise.resolve() };
+    this.loop = loop;
+    loop.done = this.supervise(loop);
+    return loop;
+  }
+
+  /**
+   * Connects, waits for the connection to drop and reconnects, iteratively, until it fails, the connection drops
+   * without auto-reconnect, or the signal is aborted
+   * @param {ConnectLoop} loop The loop, cancelled by its controller
+   */
+  private async supervise(loop: ConnectLoop): Promise<void> {
+    const { signal } = loop.controller;
+    const backoff = new Backoff();
+    // what cancelling the loop interrupts
+    let phase: LoopPhase = 'connecting';
+    try {
+      while (!signal.aborted) {
+        let connection: Connection;
+        try {
+          phase = 'connecting';
+          connection = await this.attempt(loop);
+        } catch (error: unknown) {
+          if (signal.aborted) break;
+          this.log.error(`Could not connect: ${describeError(error)}`, error);
+          if (error instanceof LoxoneAuthError) this.emit('authenticationFailed', error);
+          if (!isRetryable(error) || !this.options.autoReconnectEnabled) {
+            if (!isRetryable(error)) this.log.error('Not reconnecting automatically, as retrying would fail the same way');
+            this.stateMachine.transition(S.error);
+            loop.ready.reject(error);
+            return;
+          }
+          this.stateMachine.transition(S.reconnecting);
+          phase = 'reconnecting';
+          await this.waitBeforeReconnecting(backoff, signal);
+          continue;
+        }
+        backoff.reset();
+        phase = 'connected';
+        await abortable(connection.closed, signal).catch(() => {
+          /* aborted */
+        });
+        if (signal.aborted) break;
+        if (!this.options.autoReconnectEnabled) {
+          this.stateMachine.transition(S.disconnected);
+          return;
+        }
+        this.stateMachine.transition(S.reconnecting);
+        phase = 'reconnecting';
+        await this.waitBeforeReconnecting(backoff, signal);
+      }
+      this.cancelled(loop, phase);
+    } catch (error: unknown) {
+      // a bug, e.g. an illegal state transition, must not leave connect() pending
+      this.log.error(`Connection loop failed: ${describeError(error)}`, error);
+      this.connection?.close('Connection loop failed');
+      if (this.stateMachine.canTransition(S.error)) this.stateMachine.transition(S.error);
+      loop.ready.reject(error);
+    } finally {
+      if (this.loop === loop) this.loop = undefined;
+    }
+  }
+
+  // cleans up after the loop was cancelled, by disconnect() or the signal of connect()
+  private cancelled(loop: ConnectLoop, phase: LoopPhase): void {
+    const reason: unknown = loop.controller.signal.reason;
+    // closing the connection logs the disconnect
+    if (phase === 'connecting') this.log.info(`Connecting cancelled: ${describeError(reason)}`);
+    if (phase === 'reconnecting') this.log.info(`Reconnecting cancelled: ${describeError(reason)}`);
+    // disconnect() cleans up itself, e.g. killing the token first
+    if (!this.stateMachine.is(S.disconnecting)) {
+      this.connection?.close('Connecting aborted');
+      this.stateMachine.transition(S.disconnected);
+    }
+    loop.ready.reject(new LoxoneAbortError(`Connecting was cancelled: ${describeError(reason)}`, { cause: reason }));
+  }
+
+  private async waitBeforeReconnecting(backoff: Backoff, signal: AbortSignal): Promise<void> {
+    const delay = backoff.next();
+    this.log.info(`Waiting ${delay / 1000} seconds before reconnecting`);
+    try {
+      await sleep(delay, signal);
+    } catch {
+      // aborted, the loop ends
+    }
+  }
+
+  // the dependencies outlive the connection, e.g. the token is reused by the next one
+  private createConnection(): Connection {
+    const deps: ConnectionDependencies = {
+      log: this.log,
+      options: this.options,
+      username: this.username,
+      password: this.password,
+      tokens: this.tokens,
+      mfa: this.mfa,
+      resolveState: (uuid): State | undefined => this.structure.states.get(uuid),
+    };
+    return new Connection(deps);
+  }
+
+  /**
+   * Establishes a connection, switches to the local address if preferred, and gets the client ready
+   * @param {ConnectLoop} loop The loop the attempt belongs to, cancelled by its controller
+   * @returns {Promise<Connection>} the connection commands are sent over, once ready
+   */
+  private async attempt(loop: ConnectLoop): Promise<Connection> {
+    const { signal } = loop.controller;
+    const connection = this.createConnection();
+    const onPhase = (phase: ConnectionPhase): void => {
+      // a retry stays reconnecting until connected
+      if (phase !== 'connecting') this.stateMachine.transition(PHASE_STATES[phase]);
+    };
+    connection.on('phase', onPhase);
+    try {
+      // try establishing the connection
+      await connection.establish({ address: this.address }, { signal });
+    } finally {
+      connection.off('phase', onPhase);
+    }
+
+    // connection successfully established, set it as the current one
+    this.switchToConnection(connection);
+
+    // upgrade to local connection if preferred
+    if (this.options.preferLocalConnection) await this.upgradeToLocal(connection, signal);
+    signal.throwIfAborted();
+    if (!this.connection) throw new Error('Not connected');
+    const current = this.requireConnection();
+    current.activate();
+    this.stateMachine.transition(S.ready);
+    this.log.info('LoxoneClient is ready to receive commands');
+    loop.ready.resolve();
+    if (this.enableUpdatesRequested) {
+      this.log.info('Re-enabling binary updates after reconnect');
+      // logged by enableUpdates(), closing the connection makes the loop reconnect and try again
+      await this.enableUpdates().catch(() => {
+        current.close('Could not re-enable updates');
+      });
+    }
+    return current;
+  }
+
+  /**
+   * Makes a connection the one commands are sent over and events are received from
+   * @param {Connection} connection The established connection
+   */
+  private switchToConnection(connection: Connection): void {
+    this.connection = connection;
+    this.baseUrl = connection.url;
+    const isCurrent = (): boolean => this.connection === connection;
+    connection.on('close', (reason) => {
+      // a replaced connection is closed silently
+      if (!isCurrent()) return;
+      this.log.warn(`Disconnected: ${reason}`);
+      this.emit('disconnected', reason);
+    });
+    connection.on('textMessage', (message) => isCurrent() && this.emit('textMessage', message));
+    connection.on('fileMessage', (message) => isCurrent() && this.emit('fileMessage', message));
+    connection.on('valueEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('valueEvent', event)));
+    connection.on('textEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('textEvent', event)));
+    connection.on('dayTimerEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('dayTimerEvent', event)));
+    connection.on('weatherEvents', (events) => isCurrent() && this.events.dispatch(events, (event) => this.emit('weatherEvent', event)));
+    connection.on('tokenExpiring', (expiresAt) => isCurrent() && this.emit('tokenExpiring', expiresAt));
+    connection.on('tokenExpired', (expiredAt) => isCurrent() && this.emit('tokenExpired', expiredAt));
+  }
+
+  private requireConnection(): Connection {
+    if (!this.connection) throw new Error('Not connected');
+    return this.connection;
+  }
+
+  /**
+   * Replaces a remote connection with one to the local address in the structure file's msInfo.localUrl, authenticated
+   * with the token of the remote one. Stays on the remote connection if the local one cannot be established.
+   * The connection is local when the Miniserver reports the client in its subnet (local in jdev/cfg/apiKey), as
+   * "local": false is also reported for private addresses reached from another subnet. Otherwise it is remote when the
+   * base URL does not point to a private IP address.
+   * @param {Connection} existingConnection The established connection
+   * @param {AbortSignal} signal Cancels connecting
+   */
+  private async upgradeToLocal(existingConnection: Connection, signal: AbortSignal): Promise<void> {
+    const remoteUrl = existingConnection.url;
+    const info = existingConnection.info;
+    if (!remoteUrl || !info) return;
+    this.log.info('Discovering if local connection is available');
+    if (info.isLocal === true || (await isLocalUrl(remoteUrl, this.options.networkAdapter))) {
+      this.log.info(`Connection is already local, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    // try to get the local URL from the structure file
+    let localUrl: URL | undefined;
+    try {
+      const { msInfo } = await this.getStructureFile();
+      if (msInfo?.localUrl) localUrl = buildLocalUrl(msInfo.localUrl, existingConnection.isGen2, msInfo.serialNr ?? info.serialNr);
+    } catch (error: unknown) {
+      this.log.warn(`Could not get the local address, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    if (!localUrl || localUrl.origin === remoteUrl.origin) {
+      this.log.info(`No local address available, staying on ${remoteUrl.origin}`);
+      return;
+    }
+
+    this.log.info(`Discovered local address ${localUrl.origin}`);
+    this.log.info('  Trying to connect locally...');
+    const local = this.createConnection();
+    try {
+      await local.establish({ url: localUrl, info }, { signal, tokenOnly: true, handshakeTimeout: LOCAL_CONNECT_TIMEOUT_MS });
+    } catch (error: unknown) {
+      if (signal.aborted) throw error;
+      this.log.warn(`Local connection to ${localUrl.origin} not successful, staying on ${remoteUrl.origin}: ${describeError(error)}`);
+      return;
+    }
+    // the remote connection dropped meanwhile, connecting is retried from the configured address
+    if (existingConnection.isClosed) {
+      local.close('The remote connection was closed while connecting locally');
+      return;
+    }
+    this.switchToConnection(local);
+    existingConnection.close('Switched to local connection');
+    this.log.info(`Switched to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
+  }
   /**
    * Gets the Loxone structure file
    * @returns {Promise<StructureFile>} the Loxone LoxAPP3.json file
@@ -282,45 +475,52 @@ class LoxoneClient extends EventEmitter {
 
   /**
    * Enables binary streaming of value and text updates
+
+  /**
+   * Enables binary streaming of value and text updates, also after reconnecting
    */
   async enableUpdates(): Promise<void> {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot enable updates');
       this.enableUpdatesRequested = true;
-      await this.webSocketConnection.sendUnencryptedTextCommand('jdev/sps/enablebinstatusupdate');
+      await this.requireConnection().sendUnencryptedTextCommand('jdev/sps/enablebinstatusupdate');
     } catch (error: unknown) {
       throw this.logAndHandleError(`Could not enable updates`, error);
     }
   }
 
   /**
-   * Disconnects the client, optionally killing (invalidating) the token
-   * @param {object} [options] (optional) disconnect options
-   * @param {boolean} [options.killToken] (optional) whether to kill the token, and remove it from the token store, defaults
-   * to false when token persistence is enabled and true otherwise
+   * Disconnects the client, cancelling connecting and reconnecting, optionally killing (invalidating) the token.
+   * A pending connect() rejects with a LoxoneAbortError.
+   * @param {DisconnectOptions} [options] (optional) disconnect options
+   * @returns {Promise<void>} resolves once disconnected
    */
-  async disconnect(options: { killToken?: boolean } = {}): Promise<void> {
-    const killToken = options.killToken ?? !this.options.tokenPersistenceEnabled;
+  async disconnect(options: DisconnectOptions = {}): Promise<void> {
+    this.disconnecting ??= this.runDisconnect(options).finally(() => {
+      this.disconnecting = undefined;
+    });
+    return this.disconnecting;
+  }
+
+  private async runDisconnect(options: DisconnectOptions): Promise<void> {
+    // the user manages the lifetime of a token they supplied to connect()
+    const killToken = options.killToken ?? !(this.options.tokenPersistenceEnabled || this.tokens.isSupplied);
+    this.enableUpdatesRequested = false;
+    this.stateMachine.transition(S.disconnecting);
+    const loop = this.loop;
+    loop?.controller.abort(new Error('Disconnect initiated'));
+    const connection = this.connection;
     try {
-      this.setState(LoxoneClientState.disconnecting);
-
-      this.mfa.abort('Disconnect initiated');
-      this.autoReconnect.disableAutoReconnect();
-
-      // stop token refresh timer
-      this.session.auth.tokenHandler.clearScheduledRefresh();
-
-      // kill (free up) token
       if (killToken) {
-        await this.session.auth.tokenHandler.killToken();
+        if (connection && !connection.isClosed) await connection.killToken();
+        await this.tokens.discard();
       }
     } catch (error: unknown) {
       this.log.error(`Error while disconnecting: ${describeError(error)}`, error);
-    } finally {
-      // disconnect websocket
-      this.webSocketConnection.cleanupAfterDisconnectOrError('Disconnect initiated');
-      this.setState(LoxoneClientState.disconnected);
     }
+    await loop?.done;
+    connection?.close('Disconnect initiated');
+    this.stateMachine.transition(S.disconnected);
   }
 
   /**
@@ -330,7 +530,7 @@ class LoxoneClient extends EventEmitter {
   async checkToken(token?: string): Promise<void> {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot check token');
-      await this.session.auth.tokenHandler.checkToken(token);
+      await this.requireConnection().checkToken(token);
     } catch (error: unknown) {
       throw this.logAndHandleError(`Could not check token`, error);
     }
@@ -342,7 +542,7 @@ class LoxoneClient extends EventEmitter {
   async refreshToken(): Promise<void> {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot refresh token');
-      await this.session.auth.tokenHandler.refreshToken();
+      await this.requireConnection().refreshToken();
     } catch (error: unknown) {
       throw this.logAndHandleError(`Could not refresh token`, error);
     }
@@ -357,8 +557,7 @@ class LoxoneClient extends EventEmitter {
   async sendTextCommand(command: string, timeoutOverride = this.options.commandTimeout): Promise<TextMessage> {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot send command');
-      const encrypted = !this.isGen2;
-      return await this.webSocketConnection.sendCommand(command, encrypted, timeoutOverride);
+      return await this.requireConnection().sendCommand<TextMessage>(command, !this.isGen2, timeoutOverride);
     } catch (error: unknown) {
       throw this.logAndHandleError(`${command} - Could not send text command`, error);
     }
@@ -369,11 +568,12 @@ class LoxoneClient extends EventEmitter {
    * @param {string} filename Name of the file to retrieve
    * @param {number} timeoutOverride (optional) time in milliseconds to wait for the response, defaults to the commandTimeout option
    * @returns {Promise<FileMessage>} The file contents as a FileMessage
+   * @throws {LoxoneFileError} If the Miniserver answers with text instead of the file, e.g. 400 for a missing file
    */
   async sendFileCommand(filename: string, timeoutOverride = this.options.commandTimeout): Promise<FileMessage> {
     try {
       this.ensureReadyOrAuthenticatedState('Not connected, cannot send command');
-      return await this.webSocketConnection.sendUnencryptedFileCommand(filename, timeoutOverride);
+      return await this.requireConnection().sendUnencryptedFileCommand(filename, timeoutOverride);
     } catch (error: unknown) {
       throw this.logAndHandleError(`${filename} - Could not send file command`, error);
     }
@@ -415,7 +615,7 @@ class LoxoneClient extends EventEmitter {
 
       const encrypted = !this.isGen2;
       const fullCommand = `jdev/sps/io/${controlUuid}/${commandString}`;
-      const response = await this.webSocketConnection.sendCommand<TextMessage>(fullCommand, encrypted, timeout);
+      const response = await this.requireConnection().sendCommand<TextMessage>(fullCommand, encrypted, timeout);
       if (response.code !== 200) {
         const reason = response.code === 404 ? 'control not found' : 'response was not 200 OK';
         throw new LoxoneControlError(`${controlUuid}/${commandString} - ${reason} (response.code = ${response.code})`, response);
@@ -479,140 +679,7 @@ class LoxoneClient extends EventEmitter {
    * @param {LogLevel | LogLevelName} level The log level to set
    */
   setLogLevel(level: LogLevel | LogLevelName): void {
-    if (typeof level === 'string') {
-      const normalizedLevel = level.trim().toUpperCase();
-      const logLevelMap: Record<string, LogLevel> = {
-        NONE: LogLevel.NONE,
-        NOTICE: LogLevel.NOTICE,
-        DEBUG: LogLevel.DEBUG,
-        INFO: LogLevel.INFO,
-        WARN: LogLevel.WARN,
-        ERROR: LogLevel.ERROR,
-        FATAL: LogLevel.FATAL,
-      };
-      const mappedLevel = logLevelMap[normalizedLevel];
-      if (mappedLevel === undefined) {
-        throw new Error(`Invalid log level: ${level}`);
-      }
-      this.log.logLevel = mappedLevel;
-      return;
-    }
-
-    this.log.logLevel = level;
-  }
-
-  /**
-   * Checks whether the connection is remote. It is local when the Miniserver reports the client in its subnet (local in
-   * jdev/cfg/apiKey), as "local": false is also reported for private addresses reached from another subnet. Otherwise
-   * it is remote when the base URL does not point to a private IP address.
-   * @returns {Promise<boolean>} true if the connection is remote
-   */
-  private async isRemoteConnection(): Promise<boolean> {
-    if (this.miniserver?.isLocal === true) return false;
-    return this.baseUrl !== undefined && !(await isLocalUrl(this.baseUrl, this.options.networkAdapter));
-  }
-
-  /**
-   * Gets the local address from the structure file's msInfo.localUrl
-   * @returns {Promise<URL | undefined>} the local base URL, undefined if the Miniserver has none
-   */
-  private async discoverLocalUrl(): Promise<URL | undefined> {
-    const { msInfo } = await this.getStructureFile();
-    if (!msInfo?.localUrl) return undefined;
-    return buildLocalUrl(msInfo.localUrl, this.isGen2, msInfo.serialNr ?? this.miniserver?.serialNr);
-  }
-
-  /**
-   * Replaces a remote connection with one to the local address in the structure file's msInfo.localUrl,
-   * authenticated with the current token. Stays on the remote connection if the local one cannot be established.
-   */
-  private async trySwitchToLocal(): Promise<void> {
-    const remoteUrl = this.baseUrl;
-    const token = this.session.token;
-    if (!remoteUrl || !token) return;
-
-    if (!(await this.isRemoteConnection())) {
-      this.log.info(`Connection is already local, staying on ${remoteUrl.origin}`);
-      return;
-    }
-
-    let localUrl: URL | undefined;
-    try {
-      localUrl = await this.discoverLocalUrl();
-    } catch (error: unknown) {
-      this.log.warn(`Could not get the local address, staying on ${remoteUrl.origin}: ${describeError(error)}`);
-      return;
-    }
-    if (!localUrl || localUrl.origin === remoteUrl.origin) {
-      this.log.info(`No local address available, staying on ${remoteUrl.origin}`);
-      return;
-    }
-
-    this.log.info(`Discovered local address ${localUrl.origin}`);
-    this.log.info('  Trying to connect locally...');
-
-    const local = this.createSession();
-    try {
-      await local.connect(localUrl, LOCAL_CONNECT_TIMEOUT_MS);
-      await local.authenticate(token);
-    } catch (error: unknown) {
-      local.dispose('Local connection failed');
-      this.log.warn(`Local connection to ${localUrl.origin} not successful, staying on ${remoteUrl.origin}: ${describeError(error)}`);
-      return;
-    }
-    // disconnected meanwhile, e.g. by disconnect() or the remote connection dropping
-    if (!this.stateMachine.is(LoxoneClientState.authenticated)) {
-      local.dispose('Disconnected while connecting locally');
-      return;
-    }
-
-    // the remote connection is closed without triggering a reconnect, events now come from the local one
-    this.session.dispose('Switched to local connection');
-    this.session = local;
-    this.baseUrl = localUrl;
-    this.wireUpEvents();
-    if (this.options.keepAliveEnabled) local.connection.enableKeepAlive();
-    this.log.info(`Switched to local connection ${localUrl.origin} from ${remoteUrl.origin}`);
-  }
-
-  private wireUpEvents(): void {
-    if (this.wiredConnection === this.webSocketConnection) return;
-
-    this.webSocketConnection.on('disconnected', (reason: string) => {
-      this.log.warn(`Disconnected: ${reason}`);
-      if (!this.stateMachine.is(LoxoneClientState.error)) this.setState(LoxoneClientState.disconnected);
-    });
-    this.webSocketConnection.on('error', (error: Error) => {
-      this.log.error(`Connection error: ${error.message}`, error);
-      this.setState(LoxoneClientState.error);
-    });
-
-    this.webSocketConnection.on('disconnected', () => {
-      void this.autoReconnect.startAutoReconnect().catch((error: unknown) => {
-        this.log.error(`Failed to start auto reconnect: ${describeError(error)}`, error);
-      });
-    });
-    this.webSocketConnection.on('connected', () => {
-      try {
-        this.autoReconnect.stopAutoReconnect();
-      } catch (error: unknown) {
-        this.log.error(`Failed to stop auto reconnect: ${describeError(error)}`, error);
-      }
-    });
-
-    // forward events from the underlying connection to this client
-    this.webSocketConnection.on('connected', () => this.emit('connected'));
-    this.webSocketConnection.on('disconnected', (reason) => this.emit('disconnected', reason));
-    this.webSocketConnection.on('error', (error) => this.emit('error', error));
-    this.webSocketConnection.on('textMessage', (message) => this.emit('textMessage', message));
-    this.webSocketConnection.on('fileMessage', (message) => this.emit('fileMessage', message));
-
-    this.webSocketConnection.on('valueEvents', (events) => this.events.dispatch(events, (event) => this.emit('valueEvent', event)));
-    this.webSocketConnection.on('textEvents', (events) => this.events.dispatch(events, (event) => this.emit('textEvent', event)));
-    this.webSocketConnection.on('dayTimerEvents', (events) => this.events.dispatch(events, (event) => this.emit('dayTimerEvent', event)));
-    this.webSocketConnection.on('weatherEvents', (events) => this.events.dispatch(events, (event) => this.emit('weatherEvent', event)));
-
-    this.wiredConnection = this.webSocketConnection;
+    this.log.logLevel = toLogLevel(level);
   }
 
   /**
@@ -630,11 +697,6 @@ class LoxoneClient extends EventEmitter {
    */
   removeUuidFromWatchList(uuid: string | string[]): void {
     this.events.unwatch(Array.isArray(uuid) ? uuid : [uuid]);
-  }
-
-  private async checkVersion(): Promise<void> {
-    if (!this.baseUrl) throw new Error('Base URL is not set, cannot check version');
-    this.miniserver = await fetchMiniserverInfo(this.baseUrl, this.options.networkAdapter, this.log);
   }
 
   /**
@@ -658,28 +720,11 @@ class LoxoneClient extends EventEmitter {
     this.stateMachine.require([LoxoneClientState.ready, LoxoneClientState.authenticated], reason);
   }
 
-  private setState(state: LoxoneClientState): void {
-    this.stateMachine.set(state);
-  }
-
-  // Typed emitting of events
-  override on<K extends keyof LoxoneClientEvents>(event: K, listener: LoxoneClientEvents[K]): this {
-    // oxlint-disable-next-line typescript/no-explicit-any
-    return super.on(event, listener as (...args: any[]) => void);
-  }
-
-  override once<K extends keyof LoxoneClientEvents>(event: K, listener: LoxoneClientEvents[K]): this {
-    // oxlint-disable-next-line typescript/no-explicit-any
-    return super.once(event, listener as (...args: any[]) => void);
-  }
-
-  override off<K extends keyof LoxoneClientEvents>(event: K, listener: LoxoneClientEvents[K]): this {
-    // oxlint-disable-next-line typescript/no-explicit-any
-    return super.off(event, listener as (...args: any[]) => void);
-  }
-
-  override emit<K extends keyof LoxoneClientEvents>(event: K, ...args: Parameters<LoxoneClientEvents[K]>): boolean {
-    return super.emit(event, ...args);
+  private onTransition(to: LoxoneClientState): void {
+    this.emit('stateChanged', to);
+    if (to === S.connected) this.emit('connected');
+    else if (to === S.authenticated) this.emit('authenticated');
+    else if (to === S.ready) this.emit('ready');
   }
 }
 

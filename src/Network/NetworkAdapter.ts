@@ -9,6 +9,8 @@ import { type ClientOptions, WebSocket } from 'ws';
 interface NetworkFetchOptions {
   /** Resolves the hostname instead of DNS, e.g. to connect to the IP address encoded in a CloudDNS hostname */
   lookup?: LookupFunction;
+  /** Aborts the request */
+  signal?: AbortSignal;
 }
 
 /** Options for {@link NetworkAdapter.openWebSocket} */
@@ -61,11 +63,11 @@ class NodeNetworkAdapter implements NetworkAdapter {
   }
 
   async fetch(url: URL, options: NetworkFetchOptions = {}): Promise<Response> {
-    const { lookup } = options;
+    const { lookup, signal } = options;
     // fetch does not support a lookup override, https.get does
-    if (!lookup) return fetch(url);
+    if (!lookup) return fetch(url, { signal });
     return new Promise((resolve, reject) => {
-      get(url, { lookup }, (response) => {
+      get(url, { lookup, signal }, (response) => {
         const chunks: Buffer[] = [];
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
         response.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: response.statusCode, statusText: response.statusMessage })));

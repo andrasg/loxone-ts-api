@@ -1,8 +1,8 @@
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import { LoginCodeRequestAborted } from '../Errors/LoginCodeRequestAborted.js';
 import { LoxoneAuthError } from '../Errors/LoxoneAuthError.js';
 import { describeError } from '../Utils/ErrorFormatter.js';
+import { abortable } from './Backoff.js';
 import { isValidCode, type LoxoneMfaCodeProvider } from './LoxoneMfaCodeProvider.js';
 
 // login codes are valid for 10 minutes, used when the Miniserver does not tell the expiry
@@ -14,15 +14,6 @@ export interface LoginCode {
   to?: string;
   length?: number;
   codeExpiresAt: Date;
-}
-
-// settles with the promise, or rejects as soon as the signal is aborted
-async function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  const aborted = new Promise<never>((_resolve, reject) => {
-    if (signal.aborted) reject(signal.reason);
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-  });
-  return Promise.race([promise, aborted]);
 }
 
 function numberOf(value: unknown): number | undefined {
@@ -38,8 +29,6 @@ class MfaLoginFlow {
   private readonly log: AnsiLogger;
   private readonly address: string;
   private readonly username: string;
-  // aborts a pending login code request, e.g. on disconnect
-  private pending: AbortController | undefined;
 
   constructor(provider: LoxoneMfaCodeProvider | undefined, log: AnsiLogger, address: string, username: string) {
     this.provider = provider;
@@ -60,11 +49,12 @@ class MfaLoginFlow {
    * Requests the login code the Miniserver waits for from the mfaCodeProvider
    * @param {LoxoneAuthError} error The error of the failed authentication, awaiting a login code
    * @param {LoginCode | undefined} previous The previously entered login code
+   * @param {AbortSignal} [cancel] (optional) stops waiting for the code, e.g. on disconnect
    * @returns {Promise<LoginCode>} The login code with the details of its request
    * @throws {LoxoneAuthError} If no mfaCodeProvider is configured, the code expires or the provider fails
-   * @throws {LoginCodeRequestAborted} If abort() was called while waiting for the code
+   * @throws {unknown} The reason of the cancel signal, if it is aborted while waiting for the code
    */
-  async requestCode(error: LoxoneAuthError, previous: LoginCode | undefined): Promise<LoginCode> {
+  async requestCode(error: LoxoneAuthError, previous: LoginCode | undefined, cancel?: AbortSignal): Promise<LoginCode> {
     if (!this.provider) {
       const hint = 'no mfaCodeProvider is configured to supply the login code, set one e.g. consoleMfaCodeProvider() or fileMfaCodeProvider(path)';
       throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
@@ -90,15 +80,13 @@ class MfaLoginFlow {
     };
     this.log.info(`Multi-Factor Authentication: ${reasons[error.code ?? 460]}, waiting for the code until ${codeExpiresAt.toLocaleString()}`);
 
-    const disconnect = new AbortController();
     const expiry = new AbortController();
-    this.pending = disconnect;
     const expiryTimer = setTimeout(() => {
       expiry.abort(new Error('Login code expired'));
     }, codeExpiresAt.getTime() - Date.now());
-    const signal = AbortSignal.any([disconnect.signal, expiry.signal]);
+    const signal = cancel ? AbortSignal.any([cancel, expiry.signal]) : expiry.signal;
     try {
-      const code: unknown = await untilAborted(
+      const code: unknown = await abortable(
         this.provider({
           address: this.address,
           username: this.username,
@@ -122,7 +110,7 @@ class MfaLoginFlow {
       }
       return { otpCode, to, length, codeExpiresAt };
     } catch (providerError: unknown) {
-      if (disconnect.signal.aborted) throw new LoginCodeRequestAborted();
+      if (cancel?.aborted) throw cancel.reason;
       if (providerError instanceof LoxoneAuthError) throw providerError;
       const detail = expiry.signal.aborted
         ? `no login code was supplied until it expired at ${codeExpiresAt.toLocaleString()}`
@@ -130,16 +118,7 @@ class MfaLoginFlow {
       throw new LoxoneAuthError(`Multi-Factor Authentication failed: ${detail}`, 'mfaRequired', error.response, { cause: providerError });
     } finally {
       clearTimeout(expiryTimer);
-      this.pending = undefined;
     }
-  }
-
-  /**
-   * Stops waiting for a pending login code
-   * @param {string} reason The reason
-   */
-  abort(reason: string): void {
-    this.pending?.abort(new Error(reason));
   }
 }
 

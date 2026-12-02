@@ -6,7 +6,7 @@ The `LoxoneClient` emits the following events:
   connected: () => void;
 ```
 
-Fires when the connection is successfully established.
+Fires once per connection attempt, when its WebSocket is open.
 
 ```ts
   authenticated: () => void;
@@ -24,19 +24,20 @@ Fires when `LoxoneClient` is ready to receive commands.
   disconnected: (reason: string) => void;
 ```
 
-Fires when the underlying WebSocket is disconnected.
-
-```ts
-  error: (err: Error) => void;
-```
-
-Fires when a WebSocket error is encountered.
+Fires when the connection the client uses drops or is closed by `disconnect()`. Connections that fail while connecting, and the remote connection replaced by the local one (see `preferLocalConnection`), close without it.
 
 ```ts
   authenticationFailed: (err: LoxoneAuthError) => void;
 ```
 
 Fires when the Miniserver rejects authentication. See [Authentication errors](README.md#authentication-errors).
+
+```ts
+  tokenExpiring: (expiresAt: Date) => void;
+  tokenExpired: (expiredAt: Date) => void;
+```
+
+`tokenExpiring` fires only for a token passed to `connect({ token })`, which the client does not refresh automatically. It fires when the client would refresh it: 2 hours before it expires, or halfway through its remaining validity if that is shorter. Renew it with `refreshToken()` or reconnect with a new one; explicit refresh preserves caller ownership, so later refresh remains manual. `tokenExpired` fires when any current token expires.
 
 ```ts
   textMessage: (message: TextMessage) => void;
@@ -61,6 +62,8 @@ Fires when the `LoxoneClient` changes its state. Possible states are:
 - ready
 - reconnecting
 - error
+
+Each attempt goes `connecting` (or `reconnecting` when retrying), `connected`, `authenticating`, then `authenticated` and `ready`. With Multi-Factor Authentication it goes from `authenticating` to `waitingForMfaCode` and back to `authenticating` for every login code. An attempt that fails goes to `reconnecting` when it is retried, otherwise to `error`. Cancelling goes to `disconnected`, `disconnect()` through `disconnecting`. Any other transition is a bug and throws `LoxoneStateError`.
 
 ```ts
   valueEvent: (event: LoxoneValueEvent) => void;

@@ -13,7 +13,7 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
   import { LoxoneClient } from 'loxone-ts-api';
   ```
 
-- Deep imports from `loxone-ts-api/dist/...` are no longer possible. The package defines an `exports` map, import from the package root or one of its subpaths instead:
+- Deep imports from `loxone-ts-api/dist/...` are no longer possible. The package defines an `exports` map, import from the package root or the subpath of the area instead, each export has a single import path:
 
   | 2.3.0                                                                                        | 3.0.0                     |
   | -------------------------------------------------------------------------------------------- | ------------------------- |
@@ -22,10 +22,10 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
   | `LoxoneAuthError.js`                                                                         | `loxone-ts-api/errors`    |
   | `LoxoneEvents/...`                                                                           | `loxone-ts-api/events`    |
   | `Structure/...`                                                                              | `loxone-ts-api/structure` |
+  | `WebSocketMessages/UUID.js`                                                                  | `loxone-ts-api/structure` |
   | `WebSocketMessages/...`                                                                      | `loxone-ts-api/messages`  |
-  | `Services/NetworkAdapter.js`, `Services/RecordingNetworkAdapter.js`                          | `loxone-ts-api/network`   |
 
-  The other files, e.g. `Services/AddressResolver.js`, are internal. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler`.
+  The other files, e.g. `Services/AddressResolver.js` and the network adapters, are internal. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler`.
 
   ```ts
   // 2.3.0
@@ -40,12 +40,19 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
 
 - `client.auth` is removed. Use `client.token` and `client.tokenValidUntil`; `checkToken()` and `refreshToken()` are unchanged.
 - `disconnect(preserveToken?: boolean)` is replaced by `disconnect({ killToken?: boolean })`, with the opposite meaning: `disconnect(true)` becomes `disconnect({ killToken: false })`, `disconnect(false)` becomes `disconnect({ killToken: true })`.
+- Without token persistence, `disconnect()` no longer kills a token supplied to `connect({ token })`, as its lifetime is managed by the caller. Tokens acquired or automatically renewed by the client are still killed. Use `disconnect({ killToken: true })` to kill a supplied token.
+- A token supplied to `connect({ token })` is no longer refreshed automatically. The new `tokenExpiring` event fires before expiry and `tokenExpired` fires when any current token expires. Calling `refreshToken()` renews a supplied token while preserving caller ownership.
 - `client.options` is `readonly` and typed `ResolvedLoxoneClientOptions`, the options with defaults applied.
 - `structureFile` and `getStructureFile()` are typed `StructureFile` instead of `any`.
 - `find()`:
   - no longer prints a table, use `describe()` to print its results;
   - no longer connects and disconnects by itself. Downloading the structure requires a `ready` client, otherwise it rejects with `LoxoneStateError`. Call `connect()` first unless the structure is already parsed or `structureFile` is set.
-- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for non-retryable authentication errors, and with `UnsupportedFirmwareError`. In 2.3.0 it resolved. Other failures still resolve and are retried indefinitely in the background.
+- `connect(existingToken?: string)` is replaced by `connect({ token?: string, signal?: AbortSignal })`: `connect(token)` becomes `connect({ token })`.
+- `connect()` resolves once the client is `ready`, retrying with a backoff (about 1 to 30 seconds) while the Miniserver is unreachable. In 2.3.0 it resolved after the first attempt, also when it failed. Without auto-reconnect it rejects with the error of the first attempt.
+- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for non-retryable authentication errors, and with `UnsupportedFirmwareError`. In 2.3.0 it resolved.
+- `connect()` rejects with `LoxoneAbortError` when cancelled by its `signal` or by `disconnect()`.
+- A token rejected as invalid, also one passed to `connect()`, is discarded and a new one is acquired with the password.
+- The state goes through `authenticating` again for every Multi-Factor Authentication login code, and `connected` fires once per connection attempt instead of once per websocket. Illegal state transitions throw `LoxoneStateError`.
 
 ## Client events
 
@@ -60,6 +67,8 @@ Event names are camelCase:
 | `text_message`          | `textMessage`          |
 | `file_message`          | `fileMessage`          |
 | `authentication_failed` | `authenticationFailed` |
+
+The `error` event is removed. Failures are reported by `connect()`, `authenticationFailed`, `disconnected` and `stateChanged`.
 
 ## `LoxoneClientState`
 

@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { LogLevel } from 'node-ansi-logger';
 
 import { LoxoneClient } from '../dist/index.js';
+import WebSocketTransport, { MESSAGE_EVENTS } from '../dist/Services/WebSocketTransport.js';
 import MessageType from '../dist/WebSocketMessages/MessageType.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
@@ -18,7 +19,13 @@ function createClient() {
     logLevel: LogLevel.NONE,
     autoReconnectEnabled: false,
   });
-  Reflect.get(client, 'wireUpEvents').call(client);
+  // decode with a real transport, and route its events through the client's connection
+  const connection = Reflect.apply(Reflect.get(client, 'createConnection'), client, []);
+  const deps = Reflect.get(connection, 'deps');
+  const transport = new WebSocketTransport(deps.log, 1000, false, deps.options.networkAdapter, deps.resolveState);
+  for (const name of MESSAGE_EVENTS) transport.on(name, (payload) => connection.emit(name, payload));
+  Reflect.get(client, 'setConnection').call(client, connection);
+  Reflect.set(client, 'testTransport', transport);
   return client;
 }
 
@@ -41,7 +48,7 @@ function double(value) {
 }
 
 function receiveEventTable(client, messageType, payload) {
-  const connection = Reflect.get(client, 'webSocketConnection');
+  const connection = Reflect.get(client, 'testTransport');
   const header = Buffer.alloc(8);
   header.writeUInt8(0x03, 0);
   header.writeUInt8(messageType, 1);

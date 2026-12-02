@@ -11,7 +11,7 @@ export interface MiniserverInfo {
   isGen2: boolean;
   // the client is in the Miniserver's subnet, undefined if not reported
   isLocal: boolean | undefined;
-  serialNr: string | undefined;
+  serialNr: string;
 }
 
 /**
@@ -19,11 +19,12 @@ export interface MiniserverInfo {
  * @param {URL} baseUrl Base URL of the Miniserver
  * @param {NetworkAdapter} network The network adapter
  * @param {AnsiLogger} log The logger
+ * @param {AbortSignal} [signal] aborts the request
  * @returns {Promise<MiniserverInfo>} the Miniserver info
  * @throws {UnsupportedFirmwareError} If the firmware is older than 11.2
  */
-export async function fetchMiniserverInfo(baseUrl: URL, network: NetworkAdapter, log: AnsiLogger): Promise<MiniserverInfo> {
-  const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', baseUrl), network, log);
+export async function fetchMiniserverInfo(baseUrl: URL, network: NetworkAdapter, log: AnsiLogger, signal?: AbortSignal): Promise<MiniserverInfo> {
+  const response = await cloudDnsFetch(new URL('jdev/cfg/apiKey', baseUrl), network, log, signal);
   if (response.status === 503) {
     throw new Error('Miniserver is rebooting');
   }
@@ -46,10 +47,14 @@ export async function fetchMiniserverInfo(baseUrl: URL, network: NetworkAdapter,
     throw new UnsupportedFirmwareError(`Unsupported Loxone firmware version ${version}, needs to be at least 11.2`);
   }
 
+  if (typeof dataJson.snr !== 'string') {
+    throw new Error('The Miniserver did not report its serial number');
+  }
+
   return {
     version,
     isGen2: Boolean(dataJson.httpsStatus),
     isLocal: typeof dataJson.local === 'boolean' ? dataJson.local : undefined,
-    serialNr: typeof dataJson.snr === 'string' ? dataJson.snr : undefined,
+    serialNr: dataJson.snr,
   };
 }

@@ -33,10 +33,6 @@
       "types": "./dist/WebSocketMessages/index.d.ts",
       "default": "./dist/WebSocketMessages/index.js"
     },
-    "./network": {
-      "types": "./dist/Network/index.d.ts",
-      "default": "./dist/Network/index.js"
-    },
     "./structure": {
       "types": "./dist/Structure/index.d.ts",
       "default": "./dist/Structure/index.js"

@@ -6,3 +6,4 @@ export type { ControlDescription, LoxoneFindResult } from './LoxoneStructure.js'
 export { default as Room } from './Room.js';
 export { default as State } from './State.js';
 export type { StructureFile, StructureFileCategory, StructureFileControl, StructureFileMsInfo, StructureFileRoom } from './StructureFile.js';
+export { default as UUID } from './UUID.js';

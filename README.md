@@ -67,13 +67,13 @@ Requires a Loxone Miniserver with firmware version 11.2 or higher. `connect()` r
 
 ## Authentication
 
-Uses token authentication with the Miniserver. Automatically attempts token refresh before expiry.
+Uses token authentication with the Miniserver. Automatically attempts token refresh before expiry, except for a token passed to `connect({ token })`: the client emits [`tokenExpiring` and `tokenExpired`](EVENTS.md) for it instead.
 
 `clientOptions.tokenType` selects the token permission requested from the Miniserver: `"web"` (default, short lived) or `"app"` (long lived, lasts for weeks).
 
 ### Token persistence
 
-Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver address, username and token type in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
+Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver serial number, username and token type, so connecting to the same Miniserver by another address (e.g. its local IP, hostname or serial number) reuses the token. They are kept in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
 
 > Tokens are stored cleartext on disk
 
@@ -92,7 +92,7 @@ const client = new LoxoneClient('192.168.1.253:80', 'user', 'pass', {
 
 ### Authentication errors
 
-When the Miniserver rejects authentication, `connect()` sets the state to `error` and emits an `authenticationFailed` event with a `LoxoneAuthError`. It also rejects with the error unless its kind is `failed`, which is retried. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
+When the Miniserver rejects authentication, the client emits an `authenticationFailed` event with a `LoxoneAuthError`. Unless its kind is `failed`, which is retried, `connect()` also sets the state to `error` and rejects with the error. It exposes the response `code`, `reason`, the Multi-Factor Authentication details in `otp` and one of the following `kind`s:
 
 | kind                     | cause                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
@@ -104,7 +104,7 @@ When the Miniserver rejects authentication, `connect()` sets the state to `error
 
 Password changes are not supported by the client. Login codes are supported with the `mfaCodeProvider` option, see [Multi-Factor Authentication](#multi-factor-authentication). Without it, a user requiring a login code can still authenticate with an existing token (supplied to `connect()` or persisted), as token logins never need a code. Otherwise, when the Miniserver sends a login code, the `mfaRequired` error notes that no `mfaCodeProvider` is configured.
 
-Only `failed` errors are retried by auto-reconnect. For all other kinds auto-reconnect is paused until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
+Only `failed` errors are retried by auto-reconnect. For all other kinds nothing is retried until `connect()` is called again, since retrying can't succeed and repeated failed logins may get the user blocked.
 
 ```ts
 client.on('authenticationFailed', (error) => {
@@ -114,9 +114,9 @@ client.on('authenticationFailed', (error) => {
 
 ### Multi-Factor Authentication
 
-Since Config 17.2 users can require a login code that the Miniserver sends by email when a token is acquired with the password. Set `clientOptions.mfaCodeProvider` to supply it. When the Miniserver asks for a code (460) or rejects a code (463-465), `connect()` closes the connection (without emitting `disconnected`), sets the state to `waitingForMfaCode` and calls the provider. Once it resolves with the code, `connect()` acquires the token with it on a new connection, staying in `waitingForMfaCode` (the `connected` event fires for each connection). The states are `connecting`, `connected`, `authenticating`, `waitingForMfaCode`, `authenticated` and `ready`.
+Since Config 17.2 users can require a login code that the Miniserver sends by email when a token is acquired with the password. Set `clientOptions.mfaCodeProvider` to supply it. When the Miniserver asks for a code (460) or rejects a code (463-465), `connect()` closes the websocket (without emitting `disconnected`), sets the state to `waitingForMfaCode` and calls the provider. Once it resolves with the code, `connect()` acquires the token with it on a new websocket, going back to `authenticating`. The states are `connecting`, `connected`, `authenticating`, `waitingForMfaCode`, `authenticating` (once per code), `authenticated` and `ready`. Reconnecting later reuses the token, so the code is asked for once.
 
-The provider receives the masked email address (`to`), the code `length`, `attemptsLeft` after a wrong code, the `expiresAt` time taken from the Miniserver's `expiresIn` (10 minutes by default) and an `AbortSignal`. The signal is aborted when the code expires or `disconnect()` is called. An expired code, or a provider that rejects or returns an invalid code, fails with an `mfaRequired` `LoxoneAuthError`, which pauses auto-reconnect.
+The provider receives the masked email address (`to`), the code `length`, `attemptsLeft` after a wrong code, the `expiresAt` time taken from the Miniserver's `expiresIn` (10 minutes by default) and an `AbortSignal`. The signal is aborted when the code expires or `disconnect()` is called. An expired code, or a provider that rejects or returns an invalid code, fails with an `mfaRequired` `LoxoneAuthError`, which is not retried. When `disconnect()` stops waiting, `connect()` rejects with `LoxoneAbortError`.
 
 `fileMfaCodeProvider(path)` waits for the code to be written to a file, useful for headless setups like Docker. It removes any existing file before waiting, so a stale code is never used, and removes the file once read:
 
@@ -156,7 +156,7 @@ Enable token persistence along with it, so a code is only needed when no valid t
 
 ```ts
 import { LoxoneClient } from 'loxone-ts-api';
-import { AnsiLogger, LogLevel, TimestampFormat } from 'node-ansi-logger';
+import { AnsiLogger, TimestampFormat } from 'node-ansi-logger';
 
 let log = new AnsiLogger({ logName: 'workbench', logTimestampFormat: TimestampFormat.TIME_MILLIS });
 
@@ -167,17 +167,17 @@ let client = new LoxoneClient('192.168.1.253:80', 'user', 'pass');
 let client = new LoxoneClient('AA:BB:CC:DD:EE:FF', 'user', 'pass');
 
 // sets log level to debug for more verbose logging
-client.setLogLevel(LogLevel.DEBUG);
+client.setLogLevel('debug');
 
 // subscribe to basic events
 client.on('disconnected', () => {
   log.warn('Loxone client disconnected');
 });
-client.on('error', (error) => {
-  log.error(`Loxone client error: ${error.message}`, error);
+client.on('authenticationFailed', (error) => {
+  log.error(`Loxone authentication failed: ${error.message}`, error);
 });
 
-// initiate connection
+// connects, resolves once the client is ready
 await client.connect();
 
 // gets acquired token
@@ -186,8 +186,9 @@ const token = client.token;
 // disconnects and skips invalidation of token
 await client.disconnect({ killToken: false });
 
-// uses supplied token for auth instead of acquiring a new one
-await client.connect(token);
+// uses supplied token for auth instead of acquiring a new one, it is not refreshed automatically
+await client.connect({ token });
+client.on('tokenExpiring', () => void client.refreshToken());
 
 // sets a switch to on
 await client.control('90f7abe3-8772-476d-b1dd-a5c1c4cf1ed9', 'on');
@@ -205,8 +206,8 @@ client.on('valueEvent', (event) => {
 // initiates streaming of events
 await client.enableUpdates();
 
-// disconnects and kills token
-await client.disconnect();
+// disconnects and kills token, a token supplied to connect() is only killed when requested explicitly
+await client.disconnect({ killToken: true });
 ```
 
 This will yield a log output similar to:
@@ -229,15 +230,16 @@ This will yield a log output similar to:
 
 See [BREAKING-CHANGES-3.0.md](BREAKING-CHANGES-3.0.md) for the complete list of breaking changes since 2.3.0.
 
-- Import from the package root, e.g. `import { LoxoneClient, LoxoneAuthError } from 'loxone-ts-api'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` are no longer possible, import from the package root or a subpath such as `loxone-ts-api/events` instead, see [Imports](API.md#imports).
+- Import `LoxoneClient` from the package root, and the other classes from the subpath of their area, e.g. `import { LoxoneAuthError } from 'loxone-ts-api/errors'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` are no longer possible, see [Imports](API.md#imports).
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
 - `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
-- `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`.
+- `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`. A token supplied to `connect({ token })` is no longer killed or refreshed automatically. Explicit `refreshToken()` preserves caller ownership; `tokenExpiring` fires before a supplied token expires, while `tokenExpired` fires for any current token.
 - `find()` no longer prints a table, use `describe()` to print its results. It no longer connects and disconnects by itself, call `connect()` first unless the structure is already parsed or `structureFile` is set.
 - `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.
 - `LoxoneClientState` is a const object and a string union type instead of an enum. `LoxoneClientState.ready` still works, and states can be compared to strings, e.g. `client.state === 'ready'`.
 - Events are immutable, their fields are `readonly`. Their `state` is resolved when they are received, `isEnriched` is removed, check `event.state` instead. `data_length()` is renamed to `dataLength()`, `UUID.data_length` to `UUID.dataLength`.
-- `connect()` rejects when retrying can't succeed: with `LoxoneAuthError` for authentication errors other than `failed`, and with `UnsupportedFirmwareError`. Other failures still resolve and are retried in the background.
+- `connect(existingToken)` becomes `connect({ token, signal })`. It resolves once the client is `ready`, retrying in the meantime. It rejects when retrying can't succeed: with `LoxoneAuthError` for authentication errors other than `failed`, and with `UnsupportedFirmwareError`. It rejects with `LoxoneAbortError` when cancelled by the signal or `disconnect()`.
+- The `error` event is removed, failures are reported by `connect()`, `authenticationFailed`, `disconnected` and `stateChanged`.
 - All errors thrown by the client extend `LoxoneError`. Public methods reject with them as is instead of wrapping them in an `Error`. Calls in a wrong state reject with `LoxoneStateError`, unanswered commands with `LoxoneTimeoutError`.
 - `LoxoneClientOptions` is an interface, all its fields are optional. `client.options` holds the resolved options.
 - Event `toString()` no longer contains ANSI color codes, see `formatEvent`.
