@@ -63,6 +63,7 @@ export interface ConnectionDependencies {
 class Connection extends EventEmitter<ConnectionEvents> {
   private transport: WebSocketTransport | undefined;
   private refresher: TokenRefresher | undefined;
+  private renewal: Promise<Token> | undefined;
   private started = false;
   private established = false;
   private _isClosed = false;
@@ -155,20 +156,22 @@ class Connection extends EventEmitter<ConnectionEvents> {
     }
   }
 
-  // authenticates in rounds, each one on a new websocket, as the Miniserver closes it after a login code is requested
+  // authenticates in rounds, each one on a new websocket, as the Miniserver closes it after a token is rejected or a
+  // login code is requested
   private async authenticate(url: URL, serialNr: string, { signal, tokenOnly, handshakeTimeout }: EstablishOptions): Promise<void> {
     const { tokens, mfa, options } = this.deps;
     const keyExchange = new KeyExchange(this.log, options.networkAdapter, url);
     tokens.identify(serialNr);
     let token = await tokens.find();
     let loginCode: LoginCode | undefined;
-    for (let round = 0; ; round++) {
+    let purpose: string | undefined;
+    for (;;) {
       const transport = await this.openTransport(url, signal, handshakeTimeout);
-      if (round === 0) {
+      if (purpose === undefined) {
         this.log.info('Connected');
         this.emit('phase', 'connected');
       } else {
-        this.log.info('Connected to send the login code');
+        this.log.info(`Connected to ${purpose}`);
       }
       this.emit('phase', 'authenticating');
       try {
@@ -177,6 +180,9 @@ class Connection extends EventEmitter<ConnectionEvents> {
         if (token && !loginCode) {
           if (await this.authenticateWithToken(commands, token, tokenOnly === true)) return;
           token = undefined;
+          transport.close('Token rejected');
+          purpose = 'acquire a new token';
+          continue;
         }
         if (tokenOnly) throw new Error('No token to authenticate with');
         await this.saveToken(await commands.acquireToken(this.deps.password, options.tokenType, options.clientUuid, loginCode?.otpCode));
@@ -188,6 +194,7 @@ class Connection extends EventEmitter<ConnectionEvents> {
           throw new LoxoneAuthError(`${error.message}: ${hint}`, error.kind, error.response, { cause: error });
         }
         transport.close('Multi-Factor Authentication login code required');
+        purpose = 'send the login code';
         this.emit('phase', 'waitingForMfaCode');
         loginCode = await mfa.requestCode(error, loginCode, signal);
       }
@@ -195,9 +202,10 @@ class Connection extends EventEmitter<ConnectionEvents> {
   }
 
   // returns false if the token was rejected and the password can be used instead
-  private async authenticateWithToken(commands: TokenCommands, token: string, tokenOnly: boolean): Promise<boolean> {
+  private async authenticateWithToken(commands: TokenCommands, tokenString: string, tokenOnly: boolean): Promise<boolean> {
     try {
-      await this.saveToken(await commands.authenticateWithToken(token));
+      const token = await commands.authenticateWithToken(tokenString);
+      await this.saveToken(token);
       return true;
     } catch (error: unknown) {
       if (!(error instanceof LoxoneAuthError)) throw error;
@@ -212,9 +220,9 @@ class Connection extends EventEmitter<ConnectionEvents> {
     }
   }
 
-  private async saveToken(token: Token, renewed = false, preserveSupplied = false): Promise<void> {
+  private async saveToken(token: Token, renewed = false): Promise<void> {
     // a connection closed meanwhile must not overwrite the token of the client
-    if (!this._isClosed) await this.deps.tokens.save(token, renewed, preserveSupplied);
+    if (!this._isClosed) await this.deps.tokens.save(token, renewed);
   }
 
   private async openTransport(url: URL, signal: AbortSignal, handshakeTimeout: number | undefined): Promise<WebSocketTransport> {
@@ -247,7 +255,9 @@ class Connection extends EventEmitter<ConnectionEvents> {
         const validUntil = this.deps.tokens.current?.validUntil;
         return validUntil === undefined ? undefined : tokenExpiry(validUntil);
       },
-      async (signal) => this.renewToken(signal),
+      async () => {
+        await this.renewToken();
+      },
       {
         isSupplied: (): boolean => this.deps.tokens.isSupplied,
         expiring: (expiresAt): boolean => this.emit('tokenExpiring', expiresAt),
@@ -258,28 +268,36 @@ class Connection extends EventEmitter<ConnectionEvents> {
   }
 
   /**
-   * Refreshes the token, or acquires a new one if it expired, and reschedules the automatic refresh
+   * Refreshes the token and reschedules the automatic refresh. An expired token can't be refreshed, connecting again
+   * acquires a new one.
+   * @returns {Promise<string>} the new token
    */
-  async refreshToken(): Promise<void> {
-    await this.renewToken(undefined, true);
+  async refreshToken(): Promise<string> {
+    const newToken = await this.renewToken();
     this.refresher?.start();
+    return newToken.token;
   }
 
-  private async renewToken(signal?: AbortSignal, preserveSupplied = false): Promise<void> {
-    const { tokens, options } = this.deps;
-    const current = tokens.current;
-    if (!current) throw new Error('No token to refresh');
-    const commands = new TokenCommands(this.log, this.requireTransport(), this.deps.username);
-    let renewed: Token;
-    if (current.validUntil !== undefined && tokenExpiry(current.validUntil).getTime() <= Date.now()) {
-      this.log.warn('Token cannot be refreshed any more as it expired. Trying to acquire a new one');
-      renewed = await commands.acquireToken(this.deps.password, options.tokenType, options.clientUuid);
-    } else {
-      this.log.info('Attempting refresh of existing token');
-      renewed = await commands.refreshToken(current.token);
+  // the automatic and an explicit refresh share the renewal in progress, so the token is refreshed only once
+  private async renewToken(): Promise<Token> {
+    this.renewal ??= this.performRenewal().finally(() => {
+      this.renewal = undefined;
+    });
+    return this.renewal;
+  }
+
+  private async performRenewal(): Promise<Token> {
+    const currentToken = this.deps.tokens.current;
+    if (!currentToken) throw new Error('No token to refresh');
+    if (currentToken.validUntil !== undefined && tokenExpiry(currentToken.validUntil).getTime() <= Date.now()) {
+      throw new Error('The token expired and cannot be refreshed, connect again to acquire a new one');
     }
-    if (signal?.aborted) return;
-    await this.saveToken(renewed, true, preserveSupplied);
+    this.log.info('Attempting refresh of existing token');
+    const newToken = await new TokenCommands(this.log, this.requireTransport(), this.deps.username).refreshToken(currentToken.token);
+    // the token was killed meanwhile, the refreshed one must not replace it
+    if (this.refresher?.isStopped) throw new Error('Token refresh stopped');
+    await this.saveToken(newToken, true);
+    return newToken;
   }
 
   /**

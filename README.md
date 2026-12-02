@@ -73,7 +73,7 @@ Uses token authentication with the Miniserver. Automatically attempts token refr
 
 ### Token persistence
 
-Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver serial number, username and token type, so connecting to the same Miniserver by another address (e.g. its local IP, hostname or serial number) reuses the token. They are kept in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
+Token persistence is disabled by default. Set `clientOptions.tokenPersistenceEnabled` to `true` to store the token on disk using [node-persist-manager](https://www.npmjs.com/package/node-persist-manager) and reuse it on subsequent connections, instead of acquiring a new token every time. Tokens are stored per Miniserver serial number, username and token type, so connecting to the same Miniserver by another address (e.g. its local IP, hostname or serial number) reuses the token. A token supplied to `connect({ token })` and its renewals are managed by the caller and never persisted. They are kept in `clientOptions.tokenPersistencePath` (defaults to `.loxone-ts-api` in the current working directory). The folder contains credentials and is created with `0700` permissions.
 
 > Tokens are stored cleartext on disk
 
@@ -232,7 +232,7 @@ See [BREAKING-CHANGES-3.0.md](BREAKING-CHANGES-3.0.md) for the complete list of 
 
 - Import `LoxoneClient` from the package root, and the other classes from the subpath of their area, e.g. `import { LoxoneAuthError } from 'loxone-ts-api/errors'`. The default export is removed, and `LoxoneClient.js` no longer re-exports the errors and MFA code providers. Deep imports from `loxone-ts-api/dist/...` are no longer possible, see [Imports](API.md#imports).
 - Client events are camelCase: `event_value`, `event_text`, `event_daytimer`, `event_weather`, `text_message`, `file_message` and `authentication_failed` are renamed to `valueEvent`, `textEvent`, `dayTimerEvent`, `weatherEvent`, `textMessage`, `fileMessage` and `authenticationFailed`.
-- `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` and `refreshToken()` are unchanged.
+- `client.auth` is removed, use `client.token` and `client.tokenValidUntil`. `checkToken()` is unchanged, `refreshToken()` now resolves with the new token, and rejects for an expired token instead of acquiring a new one.
 - `disconnect(preserveToken)` becomes `disconnect({ killToken })`, with the opposite meaning: `disconnect(true)` is `disconnect({ killToken: false })`, `disconnect(false)` is `disconnect({ killToken: true })`. A token supplied to `connect({ token })` is no longer killed or refreshed automatically. Explicit `refreshToken()` preserves caller ownership; `tokenExpiring` fires before a supplied token expires, while `tokenExpired` fires for any current token.
 - `find()` no longer prints a table, use `describe()` to print its results. It no longer connects and disconnects by itself, call `connect()` first unless the structure is already parsed or `structureFile` is set.
 - `structureFile` and `getStructureFile()` are typed as `StructureFile` instead of `any`.

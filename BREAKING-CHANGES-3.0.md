@@ -38,7 +38,7 @@ Changes to the public surface from v2.3.0 to v3.0.0, based on the published type
 
 ## `LoxoneClient`
 
-- `client.auth` is removed. Use `client.token` and `client.tokenValidUntil`; `checkToken()` and `refreshToken()` are unchanged.
+- `client.auth` is removed. Use `client.token` and `client.tokenValidUntil`; `checkToken()` is unchanged, `refreshToken()` now resolves with the new token instead of `void`, and rejects for an expired token instead of acquiring a new one with the password.
 - `disconnect(preserveToken?: boolean)` is replaced by `disconnect({ killToken?: boolean })`, with the opposite meaning: `disconnect(true)` becomes `disconnect({ killToken: false })`, `disconnect(false)` becomes `disconnect({ killToken: true })`.
 - Without token persistence, `disconnect()` no longer kills a token supplied to `connect({ token })`, as its lifetime is managed by the caller. Tokens acquired or automatically renewed by the client are still killed. Use `disconnect({ killToken: true })` to kill a supplied token.
 - A token supplied to `connect({ token })` is no longer refreshed automatically. The new `tokenExpiring` event fires before expiry and `tokenExpired` fires when any current token expires. Calling `refreshToken()` renews a supplied token while preserving caller ownership.

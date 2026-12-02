@@ -87,7 +87,8 @@ class TokenCommands {
    * @returns {Promise<Token>} the token with its expiry
    */
   async authenticateWithToken(token: string): Promise<Token> {
-    const response = await this.sendWithTokenHash(token, (tokenHash) => `authwithtoken/${tokenHash}/${this.username}`);
+    const tokenHash = await this.getTokenHash(token);
+    const response = await this.transport.sendEncryptedTextCommand(`authwithtoken/${tokenHash}/${this.username}`);
     if (response.code !== 200) throw LoxoneAuthError.fromResponse('Authenticating with token', response, 'token');
     this.log.info('Authenticated with existing token');
     return this.tokenOf(response, token);
@@ -99,7 +100,8 @@ class TokenCommands {
    * @returns {Promise<Token>} the refreshed token
    */
   async refreshToken(token: string): Promise<Token> {
-    const response = await this.sendWithTokenHash(token, (tokenHash) => `jdev/sys/refreshjwt/${tokenHash}/${this.username}`);
+    const tokenHash = await this.getTokenHash(token);
+    const response = await this.transport.sendEncryptedTextCommand(`jdev/sys/refreshjwt/${tokenHash}/${this.username}`);
     if (response.code !== 200) throw LoxoneAuthError.fromResponse('Refreshing token', response, 'token');
     return this.tokenOf(response, response.value?.token);
   }
@@ -109,7 +111,8 @@ class TokenCommands {
    * @param {string} token The token
    */
   async checkToken(token: string): Promise<void> {
-    const response = await this.sendWithTokenHash(token, (tokenHash) => `jdev/sys/checktoken/${tokenHash}/${this.username}`);
+    const tokenHash = await this.getTokenHash(token);
+    const response = await this.transport.sendEncryptedTextCommand(`jdev/sys/checktoken/${tokenHash}/${this.username}`);
     if (response.code !== 200) {
       this.log.info(`Token is not valid: ${response.code}`);
       return;
@@ -122,18 +125,18 @@ class TokenCommands {
    * @param {string} token The token
    */
   async killToken(token: string): Promise<void> {
-    const userKey = await this.getUserKey();
+    const tokenHash = await this.getTokenHash(token);
     try {
-      await this.transport.sendEncryptedTextCommand(`jdev/sys/killtoken/${hmacHash(token, userKey.key)}/${this.username}`);
+      await this.transport.sendEncryptedTextCommand(`jdev/sys/killtoken/${tokenHash}/${this.username}`);
     } catch {
       // the websocket is closed instead of an answer
     }
     this.log.info('Token killed');
   }
 
-  private async sendWithTokenHash(token: string, command: (tokenHash: string) => string): Promise<TextMessage> {
+  private async getTokenHash(token: string): Promise<string> {
     const userKey = await this.getUserKey();
-    return this.transport.sendEncryptedTextCommand(command(hmacHash(token, userKey.key)));
+    return hmacHash(token, userKey.key);
   }
 
   private tokenOf(response: TextMessage, token: unknown): Token {

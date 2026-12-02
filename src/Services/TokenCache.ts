@@ -75,16 +75,15 @@ class TokenCache {
   }
 
   /**
-   * Caches and persists a token
+   * Caches a token, and persists it unless it is the caller's. A token supplied by the user, and its renewals, remain
+   * the caller's, a newly acquired token is the client's.
    * @param {Token} token The token
-   * @param {boolean} [renewed] (optional) whether the token was renewed, which makes it the client's even if it was
-   * supplied by the user
-   * @param {boolean} [preserveSupplied] (optional) whether an explicit renewal preserves caller ownership
+   * @param {boolean} [renewed] (optional) whether the token is a renewal of the cached one
    */
-  async save(token: Token, renewed = false, preserveSupplied = false): Promise<void> {
-    if (!preserveSupplied) this.supplied &&= !renewed && this.cachedToken?.token === token.token;
+  async save(token: Token, renewed = false): Promise<void> {
+    this.supplied &&= renewed || this.cachedToken?.token === token.token;
     this.cachedToken = token;
-    await this.store?.save(token.token, String(token.validUntil));
+    if (!this.supplied) await this.store?.save(token.token, String(token.validUntil));
   }
 
   /**

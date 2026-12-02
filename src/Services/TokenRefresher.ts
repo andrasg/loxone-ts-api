@@ -51,6 +51,14 @@ class TokenRefresher {
     this.schedule();
   }
 
+  /**
+   * Whether the refresher was stopped, e.g. as the token was killed
+   * @returns {boolean} true once stopped
+   */
+  get isStopped(): boolean {
+    return this.stopped.signal.aborted;
+  }
+
   /** Stops renewing, a renewal in progress does not save its token or reschedule */
   stop(): void {
     this.stopped.abort(new Error('Token refresh stopped'));

@@ -261,8 +261,8 @@ export class FakeMiniserver {
       // "j" of getkey2 is dropped once the connection is authenticated (recorded on a Gen.1)
       const control = inner.split('?')[0].replace(/^jdev\/sys\/getkey2\//, (match) => (session.authenticatedWith ? match.slice(1) : match));
       socket.receive(0, JSON.stringify({ LL: { control, code: String(code), value, reason } }));
-      // on a websocket every getjwt answer other than 200 closes the connection
-      return code !== 200 && inner.startsWith('jdev/sys/getjwt/') ? socket.closeByServer() : null;
+      // on a websocket every getjwt and authwithtoken answer other than 200 closes the connection
+      return code !== 200 && (inner.startsWith('jdev/sys/getjwt/') || inner.startsWith('authwithtoken/')) ? socket.closeByServer() : null;
     }
     session.commands.push(command);
     if (!session.authenticatedWith) return badRequest();

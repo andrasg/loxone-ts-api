@@ -613,10 +613,10 @@ async checkToken(token?: string): Promise<void>
 
 ## `LoxoneClient.refreshToken()`
 
-Refreshes the active token if it is still valid. If not, attempts to acquire a new one. A token passed to `connect({ token })` remains managed by the caller after an explicit refresh: it is not refreshed automatically and `disconnect()` does not kill it by default.
+Refreshes the active token. An expired token can't be refreshed and the call rejects; connect again to acquire a new one. Resolves with the new token. A token passed to `connect({ token })` remains managed by the caller after an explicit refresh: it is not refreshed automatically and `disconnect()` does not kill it by default.
 
 ### Parameters
 
 ```ts
-async refreshToken(): Promise<void>
+async refreshToken(): Promise<string>
 ```

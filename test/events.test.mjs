@@ -24,7 +24,7 @@ function createClient() {
   const deps = Reflect.get(connection, 'deps');
   const transport = new WebSocketTransport(deps.log, 1000, false, deps.options.networkAdapter, deps.resolveState);
   for (const name of MESSAGE_EVENTS) transport.on(name, (payload) => connection.emit(name, payload));
-  Reflect.get(client, 'setConnection').call(client, connection);
+  Reflect.get(client, 'switchToConnection').call(client, connection);
   Reflect.set(client, 'testTransport', transport);
   return client;
 }

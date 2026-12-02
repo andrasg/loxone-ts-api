@@ -102,7 +102,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
   private readonly events: EventDispatcher;
   private readonly username: string;
   private readonly password: string;
-  private readonly tokens: TokenCache;
+  private readonly tokenCache: TokenCache;
   private readonly mfa: MfaLoginFlow;
   // the connection commands are sent over, once authenticated
   private connection: Connection | undefined;
@@ -127,14 +127,14 @@ class LoxoneClient extends EventEmitter<EventArgs> {
    * @returns {string | undefined} the token, undefined if the client did not acquire one
    */
   public get token(): string | undefined {
-    return this.tokens.current?.token;
+    return this.tokenCache.current?.token;
   }
   /**
    * The time the token in use expires at
    * @returns {Date | undefined} the expiry, undefined if the client did not acquire a token
    */
   public get tokenValidUntil(): Date | undefined {
-    const validUntil = this.tokens.current?.validUntil;
+    const validUntil = this.tokenCache.current?.validUntil;
     return validUntil === undefined ? undefined : tokenExpiry(validUntil);
   }
   // Gen.2 Miniservers support https, commands do not need to be encrypted
@@ -187,7 +187,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
     this.options = options;
     this.events = new EventDispatcher(this.structure, this.log, options);
     const tokenStore = options.tokenPersistenceEnabled ? new TokenStore(this.log, options.tokenPersistencePath, username, options.tokenType) : undefined;
-    this.tokens = new TokenCache(this.log, tokenStore);
+    this.tokenCache = new TokenCache(this.log, tokenStore);
     this.username = username;
     this.password = password;
     this.mfa = new MfaLoginFlow(options.mfaCodeProvider, this.log, address, username);
@@ -227,7 +227,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
   }
 
   private startLoop(token: string | undefined): ConnectLoop {
-    if (token) this.tokens.use(token);
+    if (token) this.tokenCache.use(token);
     this.stateMachine.transition(S.connecting);
     const loop: ConnectLoop = { controller: new AbortController(), ready: createWaiter(), done: Promise.resolve() };
     this.loop = loop;
@@ -250,7 +250,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
         let connection: Connection;
         try {
           phase = 'connecting';
-          connection = await this.attempt(loop);
+          connection = await this.attemptConnection(loop);
         } catch (error: unknown) {
           if (signal.aborted) break;
           this.log.error(`Could not connect: ${describeError(error)}`, error);
@@ -323,7 +323,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
       options: this.options,
       username: this.username,
       password: this.password,
-      tokens: this.tokens,
+      tokens: this.tokenCache,
       mfa: this.mfa,
       resolveState: (uuid): State | undefined => this.structure.states.get(uuid),
     };
@@ -335,7 +335,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
    * @param {ConnectLoop} loop The loop the attempt belongs to, cancelled by its controller
    * @returns {Promise<Connection>} the connection commands are sent over, once ready
    */
-  private async attempt(loop: ConnectLoop): Promise<Connection> {
+  private async attemptConnection(loop: ConnectLoop): Promise<Connection> {
     const { signal } = loop.controller;
     const connection = this.createConnection();
     const onPhase = (phase: ConnectionPhase): void => {
@@ -504,7 +504,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
 
   private async runDisconnect(options: DisconnectOptions): Promise<void> {
     // the user manages the lifetime of a token they supplied to connect()
-    const killToken = options.killToken ?? !(this.options.tokenPersistenceEnabled || this.tokens.isSupplied);
+    const killToken = options.killToken ?? !(this.options.tokenPersistenceEnabled || this.tokenCache.isSupplied);
     this.enableUpdatesRequested = false;
     this.stateMachine.transition(S.disconnecting);
     const loop = this.loop;
@@ -513,7 +513,7 @@ class LoxoneClient extends EventEmitter<EventArgs> {
     try {
       if (killToken) {
         if (connection && !connection.isClosed) await connection.killToken();
-        await this.tokens.discard();
+        await this.tokenCache.discard();
       }
     } catch (error: unknown) {
       this.log.error(`Error while disconnecting: ${describeError(error)}`, error);
@@ -537,12 +537,13 @@ class LoxoneClient extends EventEmitter<EventArgs> {
   }
 
   /**
-   * Refreshes the token if it is still valid. Acquires a new token if token is not valid any more
+   * Refreshes the token. An expired token can't be refreshed, connecting again acquires a new one
+   * @returns {Promise<string>} the new token
    */
-  async refreshToken(): Promise<void> {
+  async refreshToken(): Promise<string> {
     try {
       this.ensureReadyState('Not connected and authenticated, cannot refresh token');
-      await this.requireConnection().refreshToken();
+      return await this.requireConnection().refreshToken();
     } catch (error: unknown) {
       throw this.logAndHandleError(`Could not refresh token`, error);
     }
