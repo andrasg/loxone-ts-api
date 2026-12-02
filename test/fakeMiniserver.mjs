@@ -105,7 +105,7 @@ export class FakeNetwork {
   }
 }
 
-/** Client side of an emulated websocket, implementing what WebSocketConnection uses of a ws WebSocket */
+/** Client side of an emulated websocket, implementing what WebSocketTransport uses of a ws WebSocket */
 export class FakeWebSocket extends EventEmitter {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -115,6 +115,8 @@ export class FakeWebSocket extends EventEmitter {
   onSend;
 
   open(onSend) {
+    // closed by the client while connecting
+    if (this.readyState === FakeWebSocket.CLOSED) return;
     this.onSend = onSend;
     this.readyState = FakeWebSocket.OPEN;
     this.emit('open');
@@ -132,6 +134,13 @@ export class FakeWebSocket extends EventEmitter {
 
   close() {
     if (this.readyState === FakeWebSocket.CLOSED) return;
+    // like ws, closing while connecting fails the opening handshake
+    if (this.readyState === FakeWebSocket.CONNECTING) {
+      this.readyState = FakeWebSocket.CLOSED;
+      this.emit('error', new Error('WebSocket was closed before the connection was established'));
+      this.emit('close', 1006, Buffer.from(''));
+      return;
+    }
     this.readyState = FakeWebSocket.CLOSED;
     this.emit('close', 1000, Buffer.from(''));
   }
@@ -245,15 +254,15 @@ export class FakeMiniserver {
       const plain = decrypted.split('\0')[0];
       const inner = plain.replace(/^salt\/[^/]+\//, '').replace(/^nextSalt\/[^/]+\/[^/]+\//, '');
       session.commands.push(inner);
-      const [code, value] = this.handleEncrypted(session, inner);
+      const [code, value, reason] = this.handleEncrypted(session, inner);
       // killtoken is not answered, the websocket is closed
       if (code === undefined) return socket.closeByServer();
       // answers to encrypted commands echo the decrypted command without its query string, with a lowercase code, the
       // "j" of getkey2 is dropped once the connection is authenticated (recorded on a Gen.1)
       const control = inner.split('?')[0].replace(/^jdev\/sys\/getkey2\//, (match) => (session.authenticatedWith ? match.slice(1) : match));
-      socket.receive(0, JSON.stringify({ LL: { control, code: String(code), value } }));
-      // on a websocket every getjwt answer other than 200 closes the connection
-      return code !== 200 && inner.startsWith('jdev/sys/getjwt/') ? socket.closeByServer() : null;
+      socket.receive(0, JSON.stringify({ LL: { control, code: String(code), value, reason } }));
+      // on a websocket every getjwt and authwithtoken answer other than 200 closes the connection
+      return code !== 200 && (inner.startsWith('jdev/sys/getjwt/') || inner.startsWith('authwithtoken/')) ? socket.closeByServer() : null;
     }
     session.commands.push(command);
     if (!session.authenticatedWith) return badRequest();
@@ -295,6 +304,15 @@ export class FakeMiniserver {
         if (!valid) return [401, {}];
         session.authenticatedWith = 'token';
         return [200, tokenResponse()];
+      }
+      case 'refreshjwt': {
+        const [hash] = args;
+        const token = [...this.tokens].find((candidate) => createHmac('sha256', session.userKey).update(candidate).digest('hex') === hash);
+        if (!token) return [401, {}];
+        this.tokens.delete(token);
+        const refreshed = `jwt-${this.tokens.size + 2}-refreshed`;
+        this.tokens.add(refreshed);
+        return [200, tokenResponse(refreshed)];
       }
       case 'killtoken': {
         const [hash] = args;

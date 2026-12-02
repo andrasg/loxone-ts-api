@@ -1,6 +1,6 @@
 {
   "name": "loxone-ts-api",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "description": "TypeScript client for the Loxone API",
   "keywords": [
     "api",
@@ -14,17 +14,42 @@
     "url": "git+https://github.com/andrasg/loxone-ts-api.git"
   },
   "type": "module",
-  "main": "dist/LoxoneClient.js",
-  "types": "dist/LoxoneClient.d.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/Errors/index.d.ts",
+      "default": "./dist/Errors/index.js"
+    },
+    "./events": {
+      "types": "./dist/Events/index.d.ts",
+      "default": "./dist/Events/index.js"
+    },
+    "./messages": {
+      "types": "./dist/WebSocketMessages/index.d.ts",
+      "default": "./dist/WebSocketMessages/index.js"
+    },
+    "./structure": {
+      "types": "./dist/Structure/index.d.ts",
+      "default": "./dist/Structure/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "API.md",
+    "BREAKING-CHANGES-3.0.md",
     "EVENTS.md",
     "dist",
     "src",
     "!**/workbench.*"
   ],
   "scripts": {
-    "clean": "rm -rf dist",
+    "clean": "rm -rf dist && rm *.tsbuildinfo",
+    "rebuild": "npm run clean && npm run build",
     "build": "tsc --build tsconfig.build.json",
     "buildProduction": "tsc --project tsconfig.build.production.json",
     "test": "npm run build && node --test test/*.test.mjs",
@@ -36,16 +61,16 @@
     "lint:fix": "oxlint --disable-nested-config --fix"
   },
   "dependencies": {
-    "node-ansi-logger": "^3.3.0",
+    "node-ansi-logger": "^3.3.3",
     "node-persist-manager": "^2.1.3",
-    "ws": "^8.21.1"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@types/ws": "^8.18.1",
-    "oxfmt": "^0.80.0",
-    "oxlint": "1.75.0",
-    "oxlint-tsgolint": "7.0.2001",
+    "@types/ws": "^8.18.2",
+    "oxfmt": "^0.81.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   },
   "engines": {

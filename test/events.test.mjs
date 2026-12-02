@@ -4,7 +4,8 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient from '../dist/LoxoneClient.js';
+import { LoxoneClient } from '../dist/index.js';
+import WebSocketTransport, { MESSAGE_EVENTS } from '../dist/Services/WebSocketTransport.js';
 import MessageType from '../dist/WebSocketMessages/MessageType.js';
 
 const kitchen = '00000001-0000-0000-0000000000000000';
@@ -18,7 +19,13 @@ function createClient() {
     logLevel: LogLevel.NONE,
     autoReconnectEnabled: false,
   });
-  Reflect.get(client, 'wireUpEvents').call(client);
+  // decode with a real transport, and route its events through the client's connection
+  const connection = Reflect.apply(Reflect.get(client, 'createConnection'), client, []);
+  const deps = Reflect.get(connection, 'deps');
+  const transport = new WebSocketTransport(deps.log, 1000, false, deps.options.networkAdapter, deps.resolveState);
+  for (const name of MESSAGE_EVENTS) transport.on(name, (payload) => connection.emit(name, payload));
+  Reflect.get(client, 'switchToConnection').call(client, connection);
+  Reflect.set(client, 'testTransport', transport);
   return client;
 }
 
@@ -41,7 +48,7 @@ function double(value) {
 }
 
 function receiveEventTable(client, messageType, payload) {
-  const connection = Reflect.get(client, 'webSocketConnection');
+  const connection = Reflect.get(client, 'testTransport');
   const header = Buffer.alloc(8);
   header.writeUInt8(0x03, 0);
   header.writeUInt8(messageType, 1);
@@ -53,7 +60,7 @@ function receiveEventTable(client, messageType, payload) {
 void test('emits day timer events', () => {
   const client = createClient();
   const events = [];
-  client.on('event_daytimer', (event) => events.push(event));
+  client.on('dayTimerEvent', (event) => events.push(event));
 
   receiveEventTable(client, MessageType.ETABLE_DAYTIMER, Buffer.concat([uuidBytes(active), double(21.5), int32(0)]));
 
@@ -65,7 +72,7 @@ void test('emits day timer events', () => {
 void test('emits weather events', () => {
   const client = createClient();
   const events = [];
-  client.on('event_weather', (event) => events.push(event));
+  client.on('weatherEvent', (event) => events.push(event));
 
   receiveEventTable(client, MessageType.ETABLE_WEATHER, Buffer.concat([uuidBytes(active), int32(1234), int32(0)]));
 
@@ -90,9 +97,26 @@ void test('enriched event paths name the control once and subcontrols with their
   };
   await client.parseStructureFile();
   const paths = [];
-  client.on('event_value', (event) => paths.push(stripVTControlCharacters(event.toPath())));
+  client.on('valueEvent', (event) => paths.push(stripVTControlCharacters(event.toPath())));
 
   receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(active), double(1), uuidBytes(brightness), double(50)]));
 
   assert.deepEqual(paths, ['Kitchen/Ceiling/active', 'Kitchen/Ceiling/Dimmer/brightness']);
+});
+
+void test('the latest event is kept for every control sharing the state', async () => {
+  const client = createClient();
+  const [first, second] = [dimmer, '00000009-0000-0000-0000000000000000'];
+  client.structureFile = {
+    rooms: { [kitchen]: { name: 'Kitchen' } },
+    controls: {
+      [first]: { name: 'Spots', type: 'Dimmer', uuidAction: first, room: kitchen, states: { max: brightness } },
+      [second]: { name: 'Strip', type: 'Dimmer', uuidAction: second, room: kitchen, states: { max: brightness } },
+    },
+  };
+  await client.parseStructureFile();
+
+  receiveEventTable(client, MessageType.ETABLE_VALUES, Buffer.concat([uuidBytes(brightness), double(80)]));
+  const latest = [first, second].map((uuid) => client.controls.get(uuid).statesByName.get('max').latestEvent?.value);
+  assert.deepEqual(latest, [80, 80]);
 });

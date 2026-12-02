@@ -2,7 +2,7 @@ import { isIP, type LookupFunction } from 'node:net';
 
 import type { AnsiLogger } from 'node-ansi-logger';
 
-import type { NetworkAdapter } from '../Services/NetworkAdapter.js';
+import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 import { ipFromCloudDnsHostname, isCloudDnsHostname, isPrivateIp } from './LocalAddress.js';
 
 /**
@@ -40,9 +40,11 @@ export async function cloudDnsLookup(url: URL, network: NetworkAdapter, log?: An
  * @param {URL} url URL to fetch
  * @param {NetworkAdapter} network network adapter sending the request
  * @param {AnsiLogger} [log] logger noting when the override is used
+ * @param {AbortSignal} [signal] aborts the request
  * @returns {Promise<Response>} the response
  */
-export async function cloudDnsFetch(url: URL, network: NetworkAdapter, log?: AnsiLogger): Promise<Response> {
+export async function cloudDnsFetch(url: URL, network: NetworkAdapter, log?: AnsiLogger, signal?: AbortSignal): Promise<Response> {
   const lookup = await cloudDnsLookup(url, network, log);
-  return network.fetch(url, lookup && { lookup });
+  signal?.throwIfAborted();
+  return network.fetch(url, lookup || signal ? { ...(lookup && { lookup }), ...(signal && { signal }) } : undefined);
 }

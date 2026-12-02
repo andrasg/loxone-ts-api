@@ -3,8 +3,7 @@ import { test } from 'node:test';
 
 import { LogLevel } from 'node-ansi-logger';
 
-import LoxoneClient from '../dist/LoxoneClient.js';
-import LoxoneClientState from '../dist/LoxoneClientState.js';
+import { LoxoneClient, LoxoneClientState } from '../dist/index.js';
 import { FakeMiniserver, FakeNetwork } from './fakeMiniserver.mjs';
 
 const serialNr = '504F94123456';
@@ -98,4 +97,22 @@ void test('a Gen.2 Miniserver switches to the CloudDNS hostname of its local add
       ['fetch', '192.168.1.47:443'],
     ],
   );
+});
+
+void test('a local connection is kept', async (t) => {
+  for (const [address, local] of [
+    // the Miniserver reports the client in its subnet
+    ['203.0.113.10', true],
+    // a private address reached from another subnet, e.g. via VPN
+    ['10.8.0.2', false],
+  ]) {
+    const miniserver = new FakeMiniserver({ serialNr, msInfo: { localUrl: '192.168.1.47' } });
+    const network = new FakeNetwork().listen(`${address}:80`, miniserver, { local });
+
+    const { client } = await connect(t, network, address);
+
+    assert.equal(client.state, LoxoneClientState.ready);
+    assert.equal(miniserver.sessions.length, 1, address);
+    assert.ok(!miniserver.sessions[0].commands.includes('data/LoxAPP3.json'), address);
+  }
 });

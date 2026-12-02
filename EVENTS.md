@@ -6,7 +6,7 @@ The `LoxoneClient` emits the following events:
   connected: () => void;
 ```
 
-Fires when the connection is successfully established.
+Fires once per connection attempt, when its WebSocket is open.
 
 ```ts
   authenticated: () => void;
@@ -24,55 +24,35 @@ Fires when `LoxoneClient` is ready to receive commands.
   disconnected: (reason: string) => void;
 ```
 
-Fires when the underlying WebSocket is disconnected.
+Fires when the connection the client uses drops or is closed by `disconnect()`. Connections that fail while connecting, and the remote connection replaced by the local one (see `preferLocalConnection`), close without it.
 
 ```ts
-  error: (err: Error) => void;
-```
-
-Fires when a WebSocket error is encountered.
-
-```ts
-  authentication_failed: (err: LoxoneAuthError) => void;
+  authenticationFailed: (err: LoxoneAuthError) => void;
 ```
 
 Fires when the Miniserver rejects authentication. See [Authentication errors](README.md#authentication-errors).
 
 ```ts
-  header: (header: ParsedHeader) => void;
+  tokenExpired: (expiredAt: Date) => void;
 ```
 
-Fires when a header message is received.
+Fires when the current token expires, e.g. because refreshing it failed until its expiry. Every token, also one passed to `connect({ token })`, is refreshed automatically 2 hours before it expires, or halfway through its remaining validity if that is shorter.
 
 ```ts
-  keepalive: (header: ParsedHeader) => void;
+  tokenChanged: (token: string, validUntil: Date) => void;
 ```
 
-Fires when a keepalive message is received.
+Fires when the client acquires or renews a token, or authenticates with a persisted one, also when reconnecting or refreshing automatically. Use it to store the token outside the client. It does not fire for the token passed to `connect({ token })`, only for its renewals.
 
 ```ts
-  text_message: (text: TextMessage) => void;
+  textMessage: (message: TextMessage) => void;
+  fileMessage: (message: FileMessage) => void;
 ```
 
-Fires when a text message is received on the WebSocket channel.
+Fires for text and file messages from the Miniserver that are not the response to a command sent by the client.
 
 ```ts
-  file_message: (file: FileMessage) => void;
-```
-
-Fires when a file message is received on the WebSocket channel.
-
-```ts
-  event_table_values: (eventTable: LoxoneValueEvent[]) => void;
-  event_table_text: (eventTable: LoxoneTextEvent[]) => void;
-  event_table_day_timer: (eventTable: LoxoneDayTimerEvent[]) => void;
-  event_table_weather: (eventTable: LoxoneWeatherEvent[]) => void;
-```
-
-Fires when an event update message is received on the WebSocket channel. EventTables can contain multiple update events of the same kind.
-
-```ts
-  stateChanged: (newState: string) => void;
+  stateChanged: (newState: LoxoneClientState) => void;
 ```
 
 Fires when the `LoxoneClient` changes its state. Possible states are:
@@ -88,9 +68,15 @@ Fires when the `LoxoneClient` changes its state. Possible states are:
 - reconnecting
 - error
 
+Each attempt goes `connecting` (or `reconnecting` when retrying), `connected`, `authenticating`, then `authenticated` and `ready`. With Multi-Factor Authentication it goes from `authenticating` to `waitingForMfaCode` and back to `authenticating` for every login code. An attempt that fails goes to `reconnecting` when it is retried, otherwise to `error`. Cancelling goes to `disconnected`, `disconnect()` through `disconnecting`. Any other transition is a bug and throws `LoxoneStateError`.
+
 ```ts
-  event_value: (event: LoxoneValueEvent) => void;
-  event_text: (event: LoxoneTextEvent) => void;
+  valueEvent: (event: LoxoneValueEvent) => void;
+  textEvent: (event: LoxoneTextEvent) => void;
+  dayTimerEvent: (event: LoxoneDayTimerEvent) => void;
+  weatherEvent: (event: LoxoneWeatherEvent) => void;
 ```
 
-Fires when Loxone value or text update events are received. Events can be filtered using the watchlist functionality (`addUuidToWatchList()` and `removeUuidFromWatchList()`). If the watchlist contains any items, events `event_value` and `event_text` events are only emitted for the UUIDs that are on the watchlist. If the watchlist is empty, events are emitted for all value and text updates.
+Fires for each update event received after `enableUpdates()`, one event per updated state. Value and text events carry the `State` they belong to in `event.state` once the structure is parsed, see `parseStructureFile()`.
+
+Events can be filtered using the watchlist (`addUuidToWatchList()` and `removeUuidFromWatchList()`). If the watchlist contains any UUIDs, all four events are only emitted for those UUIDs. If the watchlist is empty, they are emitted for all updates.

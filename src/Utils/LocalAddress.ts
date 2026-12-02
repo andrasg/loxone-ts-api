@@ -1,6 +1,6 @@
 import { BlockList, isIP } from 'node:net';
 
-import type { NetworkAdapter } from '../Services/NetworkAdapter.js';
+import type { NetworkAdapter } from '../Network/NetworkAdapter.js';
 
 const CLOUD_DNS_SUFFIX = '.dyndns.loxonecloud.com';
 

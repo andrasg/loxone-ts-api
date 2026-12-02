@@ -1,9 +1,6 @@
 import { createCipheriv, randomBytes } from 'node:crypto';
 
-import type Auth from './Auth.js';
-
 class CommandEncryption {
-  auth: Auth;
   private current_salt: string;
   private saltBytes = 16;
   private saltUsageCount: number;
@@ -13,8 +10,7 @@ class CommandEncryption {
   key: Buffer;
   iv: Buffer;
 
-  constructor(auth: Auth) {
-    this.auth = auth;
+  constructor() {
     this.saltBytes = 16;
     this.current_salt = this.generate_salt();
     this.saltUsageCount = 0;
