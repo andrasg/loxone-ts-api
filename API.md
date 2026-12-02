@@ -4,13 +4,13 @@
 
 Each export has a single import path, the subpath of its area:
 
-| Import from               | Exports                                                                                                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, the client options, events and log level types, and the MFA code providers                                                     |
-| `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAbortError`, `LoxoneAuthError`, `LoxoneControlError`, `LoxoneFileError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError` |
-| `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                                |
-| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `ControlCommand`, `State`, `Room`, `Category`, `UUID`, and the structure file types                                                   |
-| `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`                                                                                                                                        |
+| Import from               | Exports                                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loxone-ts-api`           | `LoxoneClient`, `LoxoneClientState`, the client options, events and log level types, and the MFA code providers                                                                                   |
+| `loxone-ts-api/errors`    | `LoxoneError`, `LoxoneAbortError`, `LoxoneAuthError` and its `LoxoneAuthErrorKind`, `LoxoneControlError`, `LoxoneFileError`, `LoxoneStateError`, `LoxoneTimeoutError`, `UnsupportedFirmwareError` |
+| `loxone-ts-api/events`    | `LoxoneEvent`, `LoxoneStateEvent`, `LoxoneValueEvent`, `LoxoneTextEvent`, `LoxoneDayTimerEvent`, `LoxoneWeatherEvent`, `formatEvent`                                                              |
+| `loxone-ts-api/structure` | `LoxoneStructure`, `Control`, `ControlCommand`, `State`, `Room`, `Category`, `UUID`, the `find()` and `describe()` result types, and the structure file types                                     |
+| `loxone-ts-api/messages`  | `TextMessage`, `FileMessage`                                                                                                                                                                      |
 
 Other files in `dist` can't be imported. Subpath imports need `moduleResolution` set to `node16`, `nodenext` or `bundler` in `tsconfig.json`.
 
@@ -34,14 +34,21 @@ classDiagram
     +controls
     +states
     +rooms
+    +structureFile
+    +options
     +connect(options)
     +disconnect(options)
+    +getStructureFile()
+    +parseStructureFile()
     +enableUpdates()
     +control(uuid, command)
     +sendTextCommand(command)
     +sendFileCommand(filename)
     +find(searchString)
     +describe(control)
+    +checkToken(token)
+    +refreshToken()
+    +setLogLevel(level)
     +addUuidToWatchList(uuid)
     +removeUuidFromWatchList(uuid)
   }
@@ -185,7 +192,7 @@ classDiagram
     +date
   }
   class LoxoneStateEvent {
-    <<abstract, internal>>
+    <<abstract>>
     +state
   }
   class LoxoneValueEvent {
@@ -354,8 +361,8 @@ async disconnect(options?: DisconnectOptions): Promise<void>
 
 Stops connecting or reconnecting, so a pending `connect()` rejects with `LoxoneAbortError`, kills the token if requested and closes the connection.
 
-| parameter         | description                                                                                                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| parameter         | description                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
 | options.killToken | whether to kill (invalidate) the token and remove it from the token store. Defaults to `false` |
 
 ## `LoxoneClient.getStructureFile()`
