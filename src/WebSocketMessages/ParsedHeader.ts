@@ -4,6 +4,10 @@ import type { WebSocket } from 'ws';
 import MessageType from './MessageType.js';
 import WsBinHdr from './WsBinHdr.js';
 
+function isMessageType(value: number): value is MessageType {
+  return typeof MessageType[value] !== 'undefined';
+}
+
 class ParsedHeader extends WsBinHdr {
   messageType: MessageType;
   isEstimated: boolean;
@@ -13,7 +17,7 @@ class ParsedHeader extends WsBinHdr {
 
     // parse message type
     const candidate = this.cIdentifier;
-    if (typeof MessageType[candidate] === 'undefined') {
+    if (!isMessageType(candidate)) {
       throw new Error(`Unknown header identifier: ${this.cIdentifier}`);
     }
     this.messageType = candidate;
